@@ -7,7 +7,9 @@
 | `scripts/lint_file.py` | PostToolUse(Edit·Write·MultiEdit). 프로젝트에 `check-file.sh`가 있으면 고친 파일 하나를 검사하고, 실패하면 exit 2로 Claude에게 출력을 보여 준다 |
 | `scripts/stop_check.py` | Stop. 프로젝트에 `check.sh`가 있으면 응답을 끝내기 전에 돌린다. 실패하면 종료를 막고 같은 응답에서 3번까지 다시 시도하게 한다. git 레포에서 마지막 통과 뒤 파일이 바뀌지 않았으면 건너뛴다 |
 | `permissions.json` | 되돌릴 수 없는 명령의 deny 규칙. install.py가 프로젝트 `settings.json`에 합친다 |
-| `agents/review.md`, `agents/test.md` | 읽기 전용 검토자, 검사 작성자 |
+| `skills/spec/` | `/spec`: 인터뷰 → `docs/SPEC.md`·`docs/TASKS.md`. `template.md`(SPEC 양식), `coverage.py`(요구사항 ID → 테스트 대응 검사) |
+| `skills/next/SKILL.md` | `/next`: TASKS.md의 첫 미완료 작업 하나를 테스트 먼저 끝내고 체크 |
+| `agents/review.md`, `agents/test.md` | 읽기 전용 검토자(SPEC.md와 대조), 검사 작성자 |
 | `hooks/hooks.json` | 훅 연결의 원본. install.py가 경로만 바꿔 `settings.json`에 넣는다 |
 
 ## 전제

@@ -2,18 +2,28 @@
 
 개인 프로젝트·과제에 복사해 넣는 Claude Code 하네스. 원본은 이 레포 한 곳, 각 프로젝트에는 사본이 들어간다.
 
-## 설계: 두 겹 루프 + 되돌릴 수 없는 것만 막기
-루프 엔지니어링의 원칙(기계가 판정하는 멈춤 조건, 작성자와 검토자 분리)을 따른다. 훅은 루프에 필요한 두 개만 둔다.
+## 설계: 스펙 → 두 겹 루프 → 검토
+스펙 주도 개발(Anthropic 공식 "인터뷰 → SPEC.md → 새 세션에서 구현", Harper Reed의 spec → todo, spec-kit의 Specify→Tasks→Implement)과 루프 엔지니어링(기계가 판정하는 멈춤 조건, 작성자와 검토자 분리)을 따른다. 훅은 루프에 필요한 두 개만 둔다.
 
 | 층 | 언제 | 무엇이 | 실패하면 |
 |---|---|---|---|
+| 앞단: 스펙 | 기능·과제 시작 | `/spec` 스킬 → 인터뷰 → `docs/SPEC.md`(요구사항 ID·인수 조건), `docs/TASKS.md`(체크리스트 = 세션을 넘는 진행 상태) | 정해지지 않은 것은 코드 전에 질문으로 드러남 |
+| 한 바퀴 | 작업마다 | `/next` 스킬 → 첫 미완료 작업 하나: 실패하는 테스트 → 구현 → `check.sh` → 체크 | 끝 조건을 못 맞추면 멈추고 보고 |
 | 안쪽 루프 | 파일을 고칠 때마다 | `lint_file` 훅 → 프로젝트의 `check-file.sh <파일>` | Claude가 출력을 보고 바로 고침 |
 | 바깥 루프 | 응답을 끝낼 때마다 | `stop_check` 훅 → 프로젝트의 `check.sh` | 종료를 막고 최대 3번 다시 시도. 통과 뒤 바뀐 게 없으면 건너뜀 |
 | 막기 | 명령 실행 전 | `settings.json` `permissions.deny` | `.env` 읽기, 강제 push, `reset --hard` 같은 되돌릴 수 없는 것만. 나머지는 Claude Code 기본 동작(물어봄)에 맡김 |
-| 검토자 | 필요할 때 | 에이전트 `review`(읽기 전용), `test`(검사 작성) | 작성자와 검사·검토를 나눔 |
+| 검토자 | 작업을 다 끝냈을 때 | 에이전트 `review`(읽기 전용, SPEC.md와 대조), `test`(검사 작성) | 지적은 TASKS.md에 새 작업으로 |
 
 - deny 규칙은 `ls && git reset --hard`처럼 이어진 명령에도 적용된다. 다만 공식 문서도 밝히듯 보안 경계는 아니다(`sh -c` 같은 우회는 못 막음).
-- 스킬은 아직 넣지 않는다. 같은 요청을 세 번째 쓰려는 순간에 그 작업을 스킬로 만든다.
+- `.claude/skills/spec/coverage.py <테스트 경로>`를 `check.sh`에 넣으면 "SPEC의 요구사항 ID가 전부 테스트 이름에 있다"를 Stop 훅이 매번 판정한다.
+- 스킬은 언어와 상관없는 절차(spec, next)만 둔다. 내 컨벤션 스킬은 같은 요청을 세 번째 쓰려는 순간에 만든다.
+
+## 새 프로젝트 시작 순서
+1. 폴더를 만들고 `git init`, 프레임워크 뼈대 생성(예: `npx @nestjs/cli new .`)
+2. `python3 ~/Desktop/hoon-harness/install.py .` → `claude`
+3. `/spec <요구 원문>` → 인터뷰에 답함 → SPEC.md·TASKS.md를 직접 검토하고 커밋
+4. `/clear` 뒤 `/next`를 반복한다. 첫 작업은 보통 `check.sh`·`check-file.sh` 만들기
+5. 작업이 다 끝나면 `/next`가 review로 SPEC과 대조. 제출 전 검증은 TASKS의 마지막 작업으로 둔다
 
 ## 쓰는 법
 | 할 일 | 명령 |
@@ -27,6 +37,7 @@
 |---|---|
 | `.claude/hooks/` | 훅 2개와 `VERSION`. 하네스 소유라 항상 덮어쓰고, 원본에서 빠진 옛 훅은 지움 |
 | `.claude/agents/` | 에이전트 2개. 이미 있는 파일은 건드리지 않음 |
+| `.claude/skills/` | `spec`, `next`. 하네스 소유라 같은 이름 폴더는 덮어씀. 내가 만든 다른 스킬은 그대로 |
 | `.claude/settings.json` | 사용자 설정은 그대로. 없는 훅 연결·deny 규칙만 추가하고, 원본에서 빠진 하네스 훅 연결은 지움. JSON이 깨져 있으면 아무것도 안 바꾸고 멈춤 |
 | `.gitignore` | 훅 로그 줄 추가 |
 
@@ -39,7 +50,7 @@
 
 | 스택 | `check.sh` (응답마다) | `check-file.sh` (파일마다, `$1` = 고친 파일) |
 |---|---|---|
-| NestJS | `npx tsc --noEmit && npm run lint && npx jest --onlyChanged` | `case "$1" in *.ts) npx eslint --fix "$1" ;; esac` |
+| NestJS | `npx tsc --noEmit && npm run lint && npm test && python3 .claude/skills/spec/coverage.py test src` | `case "$1" in *.ts) npx eslint --fix "$1" ;; esac` |
 | Spring | `./gradlew check -q` | 파일 단위 lint가 번거로우니 두지 않고 check.sh에 맡김 |
 | Python | `ruff check . && pytest -q` | `case "$1" in *.py) ruff check --fix "$1" && ruff format "$1" ;; esac` |
 
@@ -51,6 +62,6 @@
 ## 다음 후보 (필요해지면)
 | 후보 | 언제 |
 |---|---|
-| 스킬 | 같은 요청을 세 번째 쓸 때 |
-| 진행 상태 파일(예: `PROGRESS.md`) | 여러 세션에 걸친 긴 작업을 시작할 때. 모델은 잊어도 레포는 기억한다 |
+| 내 컨벤션 스킬(예: 과제 제출 검증) | 같은 요청을 세 번째 쓸 때 |
+| 프롬프트 기록 훅 | 과제마다 used_prompts.md를 손으로 정리하는 게 반복될 때 |
 | 샌드박스(`sandbox.enabled`) | 셸 명령의 쓰기를 프로젝트 안으로 묶고 싶을 때 |

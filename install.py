@@ -3,6 +3,7 @@
 쓰는 법: python3 install.py <프로젝트 경로>
 - 훅 스크립트 → <프로젝트>/.claude/hooks/ (하네스 소유: 항상 덮어쓰고, 원본에서 빠진 훅은 지움)
 - 에이전트 → <프로젝트>/.claude/agents/ (없을 때만. 프로젝트에서 고친 것은 건드리지 않음)
+- 스킬(/spec, /next) → <프로젝트>/.claude/skills/<이름>/ (하네스 소유: 같은 이름 폴더는 덮어씀. 사용자 스킬은 그대로)
 - 훅 연결·deny 규칙 → <프로젝트>/.claude/settings.json (사용자 설정은 그대로, 없는 것만 추가, 빠진 하네스 훅 연결은 지움)
 - 로그 파일 → <프로젝트>/.gitignore (없는 줄만 추가)
 """
@@ -61,6 +62,13 @@ for f in sorted((CORE / "agents").glob("*.md")):
         print(f"에이전트 추가: .claude/agents/{f.name}")
     elif dest.read_bytes() != f.read_bytes():
         print(f"에이전트 건너뜀(프로젝트 버전 유지): .claude/agents/{f.name}")
+
+# 2-1. 스킬: 하네스 것만 덮어씀
+# shortcut: 하네스에서 빠진 스킬 폴더는 지우지 않음, 스킬 이름을 바꾸는 일이 생기면 그때 지우기 추가
+skills_dir = claude / "skills"
+for src in sorted(d for d in (CORE / "skills").iterdir() if (d / "SKILL.md").is_file()):
+    shutil.copytree(src, skills_dir / src.name, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+    print(f"스킬 → .claude/skills/{src.name}/")
 
 # 3. 훅 연결: 플러그인 hooks.json을 원본으로, 경로만 프로젝트 기준으로 바꿔 없는 것만 추가
 wanted = json.loads((CORE / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]

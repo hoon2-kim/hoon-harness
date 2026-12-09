@@ -47,6 +47,9 @@ if not errors:
              f".claude/hooks 훅은 lint_file, stop_check여야 함: {sorted(f.name for f in hooks_dir.glob('*.py'))}")
         need((hooks_dir / "VERSION").is_file(), "설치 후 없음: .claude/hooks/VERSION")
         need(sorted(f.stem for f in (p / ".claude" / "agents").glob("*.md")) == ["review", "test"], "에이전트 review, test가 설치되지 않음")
+        sk = p / ".claude" / "skills"
+        for f in ["spec/SKILL.md", "spec/template.md", "spec/coverage.py", "next/SKILL.md"]:
+            need((sk / f).is_file(), f"설치 후 없음: .claude/skills/{f}")
         s = load(p)
         need(sorted(hook_commands(s)) == sorted([("PostToolUse", "Edit|Write|MultiEdit", HOOK.format("lint_file.py")),
                                                 ("Stop", "", HOOK.format("stop_check.py"))]),
@@ -63,6 +66,16 @@ if not errors:
         code, _ = install(p)
         after = ((p / ".claude" / "settings.json").read_text(encoding="utf-8"), (p / ".gitignore").read_text(encoding="utf-8"))
         need(code == 0 and before == after, "두 번 설치하면 settings.json이나 .gitignore가 바뀜(중복)")
+
+        # 2-1. 하네스 스킬은 다시 설치하면 원본으로 돌아오고, 사용자 스킬은 남는다
+        if (sk / "next" / "SKILL.md").is_file():
+            original = (sk / "next" / "SKILL.md").read_text(encoding="utf-8")
+            (sk / "next" / "SKILL.md").write_text("고친 것", encoding="utf-8")
+            (sk / "mine").mkdir()
+            (sk / "mine" / "SKILL.md").write_text("내 스킬", encoding="utf-8")
+            install(p)
+            need((sk / "next" / "SKILL.md").read_text(encoding="utf-8") == original, "재설치해도 하네스 스킬이 원본으로 돌아오지 않음")
+            need((sk / "mine" / "SKILL.md").is_file(), "재설치하면서 사용자 스킬이 사라짐")
 
         # 3. 설치된 lint_file이 프로젝트의 check-file.sh를 실제로 부름
         (p / "check-file.sh").write_text("#!/bin/sh\necho \"lint 실패: $1\"\nexit 1\n")
