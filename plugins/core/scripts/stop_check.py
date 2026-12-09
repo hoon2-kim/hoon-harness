@@ -38,8 +38,9 @@ def fingerprint():
         if (root / index).is_file():
             shutil.copy(root / index, tmp_index)
         env = {**os.environ, "GIT_INDEX_FILE": str(tmp_index)}
-        excludes = [f":(exclude).claude/{n}" for n in OWN_FILES]
-        if git("add", "-A", "--", ".", *excludes, env=env) is None:
+        # 제외 패턴(:(exclude))은 그 파일이 .gitignore에 있으면 add가 오류로 끝나서, 담은 뒤 임시 index에서만 뺀다
+        own = [f".claude/{n}" for n in OWN_FILES]
+        if git("add", "-A", "--", ".", env=env) is None or git("rm", "-q", "--cached", "--ignore-unmatch", "--", *own, env=env) is None:
             return None
         return git("write-tree", env=env)
 

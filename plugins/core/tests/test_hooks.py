@@ -151,6 +151,8 @@ if not errors:
 
         subprocess.run(["git", "init", "-q"], cwd=proj, check=True)
         (proj / "a.txt").write_text("1")
+        # 훅 로그를 .gitignore에 넣은 프로젝트(흔한 경우)에서도 지문이 잡혀야 한다
+        (proj / ".gitignore").write_text(".claude/hook-log.txt\n.claude/stop-pass.txt\n")
         runs.unlink()
         stop_runs()  # 첫 통과 → 지문 저장
         _, n = stop_runs()
