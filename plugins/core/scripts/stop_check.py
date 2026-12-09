@@ -7,7 +7,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from datetime import datetime
 from pathlib import Path
 
 MAX_RETRIES = 3
@@ -17,10 +16,9 @@ root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd())
 if not (root / "check.sh").is_file():
     sys.exit(0)
 (root / ".claude").mkdir(exist_ok=True)
-log = root / ".claude" / "hook-log.txt"
 state = root / ".claude" / "stop-retry.json"
 passed = root / ".claude" / "stop-pass.txt"
-OWN_FILES = ["hook-log.txt", "stop-retry.json", "stop-pass.txt"]  # 훅이 스스로 쓰는 파일은 지문에서 뺀다
+OWN_FILES = ["stop-retry.json", "stop-pass.txt"]  # 훅이 스스로 쓰는 파일은 지문에서 뺀다
 
 
 def fingerprint():
@@ -65,30 +63,22 @@ if current and passed.is_file() and passed.read_text(encoding="utf-8").strip() =
 
 run = subprocess.run(["./check.sh"], cwd=root, capture_output=True, text=True)
 output = " ".join((run.stdout + run.stderr).split())
-attempt = count + 1
 if run.returncode != 0:
     passed.unlink(missing_ok=True)  # 실패하면 지난 통과 기록을 지워 다음 Stop에서 꼭 다시 돌게 한다
 
-
-def write_log(result):
-    with log.open("a", encoding="utf-8") as f:
-        f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} 시도 {attempt} exit={run.returncode} {result} | {output}\n")
-
-
 if run.returncode == 0:
-    write_log("통과")
     state.unlink(missing_ok=True)
     if current:
         passed.write_text(current, encoding="utf-8")
 elif count < MAX_RETRIES:
     count += 1
-    write_log(f"실패 → 종료 막음 (재시도 {count}/{MAX_RETRIES})")
     state.write_text(json.dumps({"session": session, "count": count}), encoding="utf-8")
     print(json.dumps({
         "decision": "block",
         "reason": f"검사 명령(./check.sh)이 실패했습니다 (재시도 {count}/{MAX_RETRIES}). 원인을 고친 뒤 다시 끝내세요. 검사 출력: {output}",
     }, ensure_ascii=False))
 else:
-    write_log(f"실패 → 재시도 {MAX_RETRIES}번 초과, 종료 허용")
+    # 막지는 않지만 실패한 채 끝난다는 사실은 사용자 화면에 남긴다
+    print(json.dumps({"systemMessage": f"check.sh가 {MAX_RETRIES}번 고쳐도 실패해 그대로 끝냅니다: {output[:300]}"}, ensure_ascii=False))
     # 횟수를 남겨 둬서 같은 응답에서 다시 불려도 계속 종료를 허용한다
     state.write_text(json.dumps({"session": session, "count": count}), encoding="utf-8")

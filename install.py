@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 CORE = Path(__file__).resolve().parent / "plugins" / "core"
-IGNORE_LINES = [".claude/hook-log.txt", ".claude/stop-retry.json", ".claude/stop-pass.txt", ".claude/hooks/__pycache__/"]
+IGNORE_LINES = [".claude/stop-retry.json", ".claude/stop-pass.txt", ".claude/hooks/__pycache__/"]
 HOOK_PREFIX = "$CLAUDE_PROJECT_DIR/.claude/hooks/"
 
 

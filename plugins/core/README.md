@@ -14,7 +14,7 @@
 
 ## 전제
 - 훅 스크립트는 `python3`로 돈다.
-- 로그와 상태는 프로젝트의 `.claude/`에 쓴다: `hook-log.txt`, `stop-retry.json`, `stop-pass.txt`(마지막 통과 지문).
+- 상태 파일은 프로젝트의 `.claude/`에 쓴다: `stop-retry.json`(재시도 횟수), `stop-pass.txt`(마지막 통과 지문). 로그 파일은 따로 쓰지 않는다. 검사 출력은 Claude에게 그대로 전달되어 세션 기록(`~/.claude/projects/`)에 남는다.
 
 ## 쓰는 법
 | 할 일 | 명령 |

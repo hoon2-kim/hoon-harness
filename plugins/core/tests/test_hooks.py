@@ -105,6 +105,7 @@ if not errors:
         need(code == 0 and count() == before, "lint_file: 프로젝트 밖 파일은 검사하지 않아야 함")
         code, _, _ = run("lint_file.py", {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {}}, proj)
         need(code == 0 and count() == before, "lint_file: file_path가 없으면 건너뛰어야 함")
+        need(not (proj / ".claude" / "hook-log.txt").exists(), "lint_file: hook-log.txt를 쓰면 안 됨(세션 기록과 중복)")
 
     # stop_check: check.sh 없으면 관여 안 함, 실패면 block, 통과면 없음
     with tempfile.TemporaryDirectory() as tmp:
@@ -118,6 +119,16 @@ if not errors:
             chk.chmod(0o755)
             _, out, _ = run("stop_check.py", stop, proj)
             need((out or {}).get("decision") == want, f"stop_check [{body}] 기대 {want}, 실제 {out}")
+        need(not (proj / ".claude" / "hook-log.txt").exists(), "stop_check: hook-log.txt를 쓰면 안 됨(세션 기록과 중복)")
+
+        # 재시도 3번을 넘기면 종료는 허용하되, 실패한 채 끝난다는 사실을 사용자 화면(systemMessage)에 알린다
+        chk.write_text("#!/bin/sh\necho R3 실패\nexit 1\n")
+        gave_up = {"hook_event_name": "Stop", "session_id": "giveup", "stop_hook_active": True}
+        outs = [run("stop_check.py", gave_up, proj)[1] for _ in range(4)]
+        last = outs[-1] or {}
+        need([(o or {}).get("decision") for o in outs[:3]] == ["block"] * 3, f"stop_check: 처음 3번은 막아야 함: {outs[:3]}")
+        need(last.get("decision") is None and "R3 실패" in last.get("systemMessage", ""),
+             f"stop_check: 재시도 초과 시 막지 않고 systemMessage로 알려야 함: {last}")
 
     # Stop 건너뛰기: git 레포에서 마지막 통과 뒤 바뀐 게 없으면 check.sh를 돌리지 않는다
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
@@ -139,8 +150,8 @@ if not errors:
 
         subprocess.run(["git", "init", "-q"], cwd=proj, check=True)
         (proj / "a.txt").write_text("1")
-        # 훅 로그를 .gitignore에 넣은 프로젝트(흔한 경우)에서도 지문이 잡혀야 한다
-        (proj / ".gitignore").write_text(".claude/hook-log.txt\n.claude/stop-pass.txt\n")
+        # 훅 상태 파일을 .gitignore에 넣은 프로젝트(흔한 경우)에서도 지문이 잡혀야 한다
+        (proj / ".gitignore").write_text(".claude/stop-pass.txt\n.claude/stop-retry.json\n")
         runs.unlink()
         stop_runs()  # 첫 통과 → 지문 저장
         _, n = stop_runs()

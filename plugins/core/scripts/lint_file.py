@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime
 from pathlib import Path
 
 root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()).resolve()
@@ -24,9 +23,6 @@ if root not in target.parents or not target.is_file():
 
 run = subprocess.run(["./check-file.sh", str(target)], cwd=root, capture_output=True, text=True)
 output = (run.stdout + run.stderr).strip()
-(root / ".claude").mkdir(exist_ok=True)
-with (root / ".claude" / "hook-log.txt").open("a", encoding="utf-8") as f:
-    f.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} lint {target.relative_to(root)} exit={run.returncode} | {' '.join(output.split())[:300]}\n")
 
 if run.returncode != 0:
     print(f"check-file.sh가 {target.relative_to(root)}에서 실패했습니다. 고친 뒤 계속하세요.\n{output}", file=sys.stderr)
