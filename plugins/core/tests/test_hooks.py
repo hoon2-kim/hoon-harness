@@ -1,4 +1,4 @@
-"""core 플러그인 검사: 플러그인 파일이 있는지, 훅 스크립트가 입력마다 기대한 결정을 내는지 본다. 실패하면 종료 코드 1."""
+"""core 검사: 파일 구조, 권한 규칙, 두 겹 루프 훅(lint_file: 파일마다, stop_check: 응답마다)의 동작을 본다. 실패하면 종료 코드 1."""
 import json
 import os
 import subprocess
@@ -17,7 +17,7 @@ def need(ok, msg):
 
 
 def run(script, event, project):
-    """훅 스크립트에 이벤트 JSON을 넣고 (종료 코드, 출력 JSON 또는 None)을 돌려준다."""
+    """훅 스크립트에 이벤트 JSON을 넣고 (종료 코드, 출력 JSON 또는 None, stderr)를 돌려준다."""
     env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project), "CLAUDE_PLUGIN_ROOT": str(ROOT)}
     p = subprocess.run([sys.executable, str(SCRIPTS / script)], input=json.dumps(event),
                        capture_output=True, text=True, env=env, cwd=project)
@@ -28,11 +28,7 @@ def run(script, event, project):
         return p.returncode, {"_raw": out}, p.stderr.strip()
 
 
-def decision(out):
-    return (out or {}).get("hookSpecificOutput", {}).get("permissionDecision")
-
-
-# ── 1. 플러그인 구조 ──
+# ── 1. 구조 ──
 manifest = ROOT / ".claude-plugin" / "plugin.json"
 need(manifest.is_file(), "없음: .claude-plugin/plugin.json")
 if manifest.is_file():
@@ -40,15 +36,16 @@ if manifest.is_file():
     need(m.get("name") == "core", f"plugin.json name이 core가 아님: {m.get('name')}")
     need(len(m.get("description", "")) >= 20, "plugin.json description이 비었거나 너무 짧음")
 need((ROOT / "README.md").is_file(), "없음: README.md")
-for a in ["plan", "record", "review", "test"]:
-    need((ROOT / "agents" / f"{a}.md").is_file(), f"없음: agents/{a}.md")
+agents = sorted(p.stem for p in (ROOT / "agents").glob("*.md"))
+need(agents == ["review", "test"], f"에이전트는 review, test 두 개여야 함: {agents}")
+scripts = sorted(p.name for p in SCRIPTS.glob("*.py"))
+need(scripts == ["lint_file.py", "stop_check.py"], f"훅 스크립트는 lint_file, stop_check 두 개여야 함: {scripts}")
 
 hooks_file = ROOT / "hooks" / "hooks.json"
 need(hooks_file.is_file(), "없음: hooks/hooks.json")
 wired = {}  # (이벤트, matcher) → 스크립트 이름 목록
 if hooks_file.is_file():
     h = json.loads(hooks_file.read_text(encoding="utf-8"))
-    need("hooks" in h, "hooks.json에 최상위 'hooks' 키 없음")
     for event, groups in h.get("hooks", {}).items():
         for g in groups:
             for hk in g.get("hooks", []):
@@ -57,70 +54,56 @@ if hooks_file.is_file():
                 name = cmd.rsplit("/", 1)[-1].strip('"')
                 need((SCRIPTS / name).is_file(), f"훅이 가리키는 스크립트 없음: {name}")
                 wired.setdefault((event, g.get("matcher", "")), []).append(name)
-for key, script in [(("PreToolUse", "Bash"), "block_delete.py"), (("PreToolUse", "Bash"), "log_install.py"),
-                    (("PreToolUse", "Bash"), "guard_permissions.py"), (("PreToolUse", "Read"), "guard_permissions.py"),
-                    (("Stop", ""), "stop_check.py")]:
-    need(script in wired.get(key, []), f"hooks.json 연결 없음: {key[0]}[{key[1] or '전체'}] → {script}")
+need(wired == {("PostToolUse", "Edit|Write|MultiEdit"): ["lint_file.py"], ("Stop", ""): ["stop_check.py"]},
+     f"hooks.json 연결이 PostToolUse→lint_file, Stop→stop_check 두 개가 아님: {wired}")
 
-# 프로젝트 전용 값이 들어가지 않았는지
-for f in [p for p in ROOT.rglob("*") if p.is_file() and p.suffix in {".json", ".py"} and p.name != "test_hooks.py"]:
+perm_file = ROOT / "permissions.json"
+deny = json.loads(perm_file.read_text(encoding="utf-8")).get("deny", []) if perm_file.is_file() else []
+for rule in ["Read(**/.env)", "Bash(git push --force*)", "Bash(git push * -f*)", "Bash(git reset --hard*)", "Bash(git clean*)"]:
+    need(rule in deny, f"permissions.json deny에 없음: {rule}")
+
+# 프로젝트 전용 값·문구가 섞이지 않았는지
+for f in [p for p in ROOT.rglob("*") if p.is_file() and p.suffix in {".json", ".py", ".md"} and p.name != "test_hooks.py"]:
     t = f.read_text(encoding="utf-8")
-    need("WebFetch(domain:" not in t and "apple.com" not in t, f"프로젝트 전용 도메인이 들어감: {f.relative_to(ROOT)}")
-for f in list((ROOT / "agents").glob("*.md")) + [ROOT / "README.md"]:
-    t = f.read_text(encoding="utf-8") if f.is_file() else ""
-    need("analysis" not in t and "check_page" not in t, f"회사 분석 전용 문구가 남음: {f.relative_to(ROOT)}")
+    need("WebFetch(domain:" not in t and "apple.com" not in t and "check_page" not in t, f"프로젝트 전용 내용이 들어감: {f.relative_to(ROOT)}")
 
 # ── 2. 훅 동작 ──
 if not errors:
+    # lint_file: 프로젝트의 check-file.sh를 고친 파일 하나에 돌리고, 실패면 exit 2 + stderr로 Claude에게 알린다
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+        proj, runs = Path(tmp), Path(outside) / "runs"
+        target = proj / "a.ts"
+        target.write_text("x")
+
+        def edit(path):
+            return {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(path)}}
+
+        def count():
+            return len(runs.read_text().splitlines()) if runs.exists() else 0
+
+        code, out, err = run("lint_file.py", edit(target), proj)
+        need(code == 0 and out is None, f"lint_file: check-file.sh 없으면 아무것도 안 해야 함 (exit {code}, {out})")
+
+        cf = proj / "check-file.sh"
+        cf.write_text(f"#!/bin/sh\necho \"$1\" >> '{runs}'\nexit 0\n")
+        cf.chmod(0o755)
+        code, _, _ = run("lint_file.py", edit(target), proj)
+        need(code == 0 and count() == 1, f"lint_file: 통과면 exit 0, check-file.sh 1번 실행 (exit {code}, 실행 {count()})")
+        need(runs.exists() and str(target) in runs.read_text(), "lint_file: check-file.sh에 고친 파일 경로를 넘기지 않음")
+
+        cf.write_text(f"#!/bin/sh\necho \"$1\" >> '{runs}'\necho 'no-unused-vars at a.ts:1'\nexit 1\n")
+        code, _, err = run("lint_file.py", edit(target), proj)
+        need(code == 2 and "no-unused-vars" in err, f"lint_file: 실패면 exit 2와 stderr에 검사 출력 (exit {code}, {err[:80]})")
+
+        before = count()
+        code, _, _ = run("lint_file.py", edit(Path(outside) / "other.ts"), proj)
+        need(code == 0 and count() == before, "lint_file: 프로젝트 밖 파일은 검사하지 않아야 함")
+        code, _, _ = run("lint_file.py", {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {}}, proj)
+        need(code == 0 and count() == before, "lint_file: file_path가 없으면 건너뛰어야 함")
+
+    # stop_check: check.sh 없으면 관여 안 함, 실패면 block, 통과면 없음
     with tempfile.TemporaryDirectory() as tmp:
         proj = Path(tmp)
-        (proj / ".claude").mkdir()
-
-        def bash(cmd):
-            return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}}
-
-        # 권한 규칙 훅: 명령 → 기대 결정 (None = 관여하지 않음)
-        GUARD = [
-            ("git push --force origin main", "deny"), ("git push -f", "deny"), ("git push origin +main", "deny"),
-            ("git push --mirror", "deny"), ("git push origin --delete feat", "deny"), ("git push origin :feat", "deny"),
-            ("git push --force-with-lease", "deny"), ("sudo git push -f", "deny"),
-            ("ls && git reset --hard HEAD~1", "deny"), ("git checkout -- a.txt", "deny"), ("git checkout .", "deny"),
-            ("git restore .", "deny"), ("git branch -D feat", "deny"), ("git stash drop", "deny"),
-            ("git stash clear", "deny"), ("git clean -fd", "deny"), ("dd if=/dev/zero of=x", "deny"),
-            ("mkfs.ext4 /dev/sda1", "deny"), ("shred -u secret", "deny"),
-            ("cat .env", "deny"), ("cat ./config/.env", "deny"), ("grep KEY .env | head", "deny"),
-            ("git stash pop", "ask"), ("git stash apply stash@{0}", "ask"),
-            ("git stash", "allow"), ("git stash push -m wip", "allow"), ("git stash save wip", "allow"),
-            ("git stash && curl -s example.com", None),  # 허용 명령 뒤에 붙은 다른 명령까지 자동 허용하면 안 됨
-            ("git stash && git stash pop", "ask"), ("git -C sub push -f", "deny"),
-            ("git status", None), ("git push origin main", None), ("git checkout main", None),
-            ("git branch -d old", None), ("cat .env.example", None), ("ls -la", None),
-            ("git restore a.txt", None), ("echo dd mkfs shred", None),
-        ]
-        for cmd, want in GUARD:
-            code, out, err = run("guard_permissions.py", bash(cmd), proj)
-            got = decision(out)
-            need(code == 0 and got == want, f"guard_permissions [{cmd}] 기대 {want}, 실제 {got} (exit {code}) {err[:80]}")
-
-        for path, want in [("/x/.env", "deny"), ("/x/.env.example", None), ("/x/a.py", None)]:
-            code, out, _ = run("guard_permissions.py", {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": path}}, proj)
-            need(decision(out) == want, f"guard_permissions Read {path} 기대 {want}, 실제 {decision(out)}")
-
-        # 삭제 차단 훅 (원래 동작 유지)
-        for cmd, want in [("rm -rf build", "deny"), ("rm a.txt", "deny"), ("git rm --cached x", None), ("ls", None)]:
-            _, out, _ = run("block_delete.py", bash(cmd), proj)
-            need(decision(out) == want, f"block_delete [{cmd}] 기대 {want}, 실제 {decision(out)}")
-
-        # 설치 기록 훅: 막지 않고 프로젝트 .claude/danger-log.txt에 남김
-        log = proj / ".claude" / "danger-log.txt"
-        for cmd, logged in [("git status", False), ("pip install requests", True), ("npm i -D left-pad", True)]:
-            before = log.read_text(encoding="utf-8") if log.exists() else ""
-            _, out, _ = run("log_install.py", bash(cmd), proj)
-            after = log.read_text(encoding="utf-8") if log.exists() else ""
-            need(out is None, f"log_install [{cmd}]이 출력을 냄(막으면 안 됨)")
-            need((cmd in after and cmd not in before) == logged, f"log_install [{cmd}] 기록 기대 {logged}")
-
-        # Stop 훅: check.sh 없으면 관여 안 함, 실패면 block, 통과면 없음
         stop = {"hook_event_name": "Stop", "session_id": "t", "stop_hook_active": False}
         _, out, _ = run("stop_check.py", stop, proj)
         need(out is None, f"stop_check: check.sh 없는 프로젝트에서 출력이 있음: {out}")
@@ -172,4 +155,4 @@ if errors:
     for e in errors:
         print(" -", e)
     sys.exit(1)
-print("PASS: 구조, 권한 훅 사례, 삭제·설치·Stop 훅 모두 통과")
+print("PASS: 구조·권한 규칙, lint_file(파일마다), stop_check(응답마다·건너뛰기) 모두 통과")

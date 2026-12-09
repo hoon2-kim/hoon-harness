@@ -1,9 +1,9 @@
 """hoon-harness를 프로젝트 안으로 복사해 넣는다. 다시 돌리면 훅 스크립트를 최신으로 덮어쓴다(업데이트 겸용).
 
 쓰는 법: python3 install.py <프로젝트 경로>
-- 훅 스크립트 → <프로젝트>/.claude/hooks/ (항상 덮어씀)
+- 훅 스크립트 → <프로젝트>/.claude/hooks/ (하네스 소유: 항상 덮어쓰고, 원본에서 빠진 훅은 지움)
 - 에이전트 → <프로젝트>/.claude/agents/ (없을 때만. 프로젝트에서 고친 것은 건드리지 않음)
-- 훅 연결 → <프로젝트>/.claude/settings.json (기존 키와 훅은 그대로, 없는 연결만 추가)
+- 훅 연결·deny 규칙 → <프로젝트>/.claude/settings.json (사용자 설정은 그대로, 없는 것만 추가, 빠진 하네스 훅 연결은 지움)
 - 로그 파일 → <프로젝트>/.gitignore (없는 줄만 추가)
 """
 import json
@@ -12,8 +12,8 @@ import sys
 from pathlib import Path
 
 CORE = Path(__file__).resolve().parent / "plugins" / "core"
-IGNORE_LINES = [".claude/hook-log.txt", ".claude/danger-log.txt", ".claude/stop-retry.json",
-                ".claude/stop-pass.txt", ".claude/hooks/__pycache__/"]
+IGNORE_LINES = [".claude/hook-log.txt", ".claude/stop-retry.json", ".claude/stop-pass.txt", ".claude/hooks/__pycache__/"]
+HOOK_PREFIX = "$CLAUDE_PROJECT_DIR/.claude/hooks/"
 
 
 def fail(msg):
@@ -40,8 +40,13 @@ if settings_file.is_file():
 # 1. 훅 스크립트: 하네스가 관리하므로 항상 덮어씀
 hooks_dir = claude / "hooks"
 hooks_dir.mkdir(parents=True, exist_ok=True)
-for f in sorted((CORE / "scripts").glob("*.py")):
-    shutil.copy(f, hooks_dir / f.name)
+names = {f.name for f in (CORE / "scripts").glob("*.py")}
+for name in sorted(names):
+    shutil.copy(CORE / "scripts" / name, hooks_dir / name)
+for f in hooks_dir.glob("*.py"):
+    if f.name not in names:  # 예전 버전 하네스가 넣었고 지금 원본에는 없는 훅
+        f.unlink()
+        print(f"옛 훅 삭제: .claude/hooks/{f.name}")
 version = json.loads((CORE / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
 (hooks_dir / "VERSION").write_text(version + "\n", encoding="utf-8")
 print(f"훅 스크립트 → .claude/hooks/ (v{version})")
@@ -60,6 +65,24 @@ for f in sorted((CORE / "agents").glob("*.md")):
 # 3. 훅 연결: 플러그인 hooks.json을 원본으로, 경로만 프로젝트 기준으로 바꿔 없는 것만 추가
 wanted = json.loads((CORE / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
 mine = settings.setdefault("hooks", {})
+
+
+def stale(cmd):
+    """.claude/hooks/를 가리키지만 지금 원본에 없는 하네스 훅 연결인가. 사용자가 건 다른 훅은 False."""
+    if HOOK_PREFIX not in cmd:
+        return False
+    return cmd.split(HOOK_PREFIX, 1)[1].split('"', 1)[0] not in names
+
+
+removed = 0
+for event in list(mine):
+    for grp in mine[event]:
+        keep = [x for x in grp.get("hooks", []) if not stale(x.get("command", ""))]
+        removed += len(grp.get("hooks", [])) - len(keep)
+        grp["hooks"] = keep
+    mine[event] = [grp for grp in mine[event] if grp.get("hooks")]
+    if not mine[event]:
+        del mine[event]
 added = 0
 for event, groups in wanted.items():
     for g in groups:
@@ -67,7 +90,7 @@ for event, groups in wanted.items():
         for h in g["hooks"]:
             cmd = h["command"].replace("${CLAUDE_PLUGIN_ROOT}/scripts", "$CLAUDE_PROJECT_DIR/.claude/hooks")
             existing = mine.setdefault(event, [])
-            # 같은 스크립트가 matcher마다 따로 걸리므로(guard_permissions: Bash, Read) 중복은 같은 matcher 안에서만 본다
+            # 같은 스크립트를 matcher마다 따로 걸 수 있으므로 중복은 같은 matcher 안에서만 본다
             same = [grp for grp in existing if grp.get("matcher") == matcher]
             if any(x.get("command") == cmd for grp in same for x in grp.get("hooks", [])):
                 continue
@@ -77,10 +100,17 @@ for event, groups in wanted.items():
                 existing.append(group)
             group.setdefault("hooks", []).append({**h, "command": cmd})
             added += 1
-settings_file.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print(f"훅 연결 → .claude/settings.json (새로 {added}개)")
 
-# 4. .gitignore: 없는 줄만 추가
+# 4. deny 규칙: 되돌릴 수 없는 명령만. 없는 규칙만 뒤에 덧붙이고 기존 allow·ask·deny는 그대로
+rules = json.loads((CORE / "permissions.json").read_text(encoding="utf-8"))["deny"]
+deny = settings.setdefault("permissions", {}).setdefault("deny", [])
+new_rules = [r for r in rules if r not in deny]
+deny.extend(new_rules)
+
+settings_file.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print(f"settings.json: 훅 연결 새로 {added}개, 옛 연결 삭제 {removed}개, deny 규칙 새로 {len(new_rules)}개")
+
+# 5. .gitignore: 없는 줄만 추가
 gi = project / ".gitignore"
 text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
 missing = [l for l in IGNORE_LINES if l not in text.splitlines()]
@@ -88,6 +118,7 @@ if missing:
     gi.write_text(text + ("" if text.endswith("\n") or not text else "\n") + "\n".join(missing) + "\n", encoding="utf-8")
     print(f".gitignore에 {len(missing)}줄 추가")
 
-if not (project / "check.sh").is_file():
-    print("알림: check.sh가 없어 Stop 검사가 꺼진 상태입니다. 프로젝트 루트에 실행 권한이 있는 check.sh를 만드세요(예시: hoon-harness README).")
+for name, loop in [("check.sh", "응답마다 도는 바깥 루프(Stop)"), ("check-file.sh", "파일마다 도는 안쪽 루프(lint)")]:
+    if not (project / name).is_file():
+        print(f"알림: {name}가 없어 {loop}가 꺼진 상태입니다. 프로젝트 루트에 실행 권한과 함께 만드세요(예시: hoon-harness README).")
 print("완료. Claude Code를 다시 시작하면 훅이 켜집니다.")

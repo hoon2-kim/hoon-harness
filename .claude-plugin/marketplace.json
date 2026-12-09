@@ -1,11 +1,13 @@
 {
   "name": "hoon-harness",
-  "owner": { "name": "hoon2-kim" },
+  "owner": {
+    "name": "hoon2-kim"
+  },
   "plugins": [
     {
       "name": "core",
       "source": "./plugins/core",
-      "description": "언어와 상관없는 안전장치와 검사 루프: 삭제·강제 push·.env 읽기 차단, 설치 기록, check.sh 실패 시 응답 종료 막기, 기획·검사·검토·기록 서브에이전트"
+      "description": "언어와 상관없는 두 겹 검사 루프: 파일마다 check-file.sh(lint), 응답마다 check.sh. 검토자·검사 작성자 서브에이전트"
     }
   ]
 }

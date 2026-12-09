@@ -1,0 +1,19 @@
+{
+  "deny": [
+    "Read(**/.env)",
+    "Bash(git push --force*)",
+    "Bash(git push * --force*)",
+    "Bash(git push -f*)",
+    "Bash(git push * -f*)",
+    "Bash(git push --mirror*)",
+    "Bash(git push --delete*)",
+    "Bash(git push * --delete*)",
+    "Bash(git reset --hard*)",
+    "Bash(git checkout -- *)",
+    "Bash(git restore .)",
+    "Bash(git branch -D*)",
+    "Bash(git clean*)",
+    "Bash(git stash drop*)",
+    "Bash(git stash clear*)"
+  ]
+}

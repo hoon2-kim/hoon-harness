@@ -20,7 +20,7 @@ if not (root / "check.sh").is_file():
 log = root / ".claude" / "hook-log.txt"
 state = root / ".claude" / "stop-retry.json"
 passed = root / ".claude" / "stop-pass.txt"
-OWN_FILES = ["hook-log.txt", "danger-log.txt", "stop-retry.json", "stop-pass.txt"]  # 훅이 스스로 쓰는 파일은 지문에서 뺀다
+OWN_FILES = ["hook-log.txt", "stop-retry.json", "stop-pass.txt"]  # 훅이 스스로 쓰는 파일은 지문에서 뺀다
 
 
 def fingerprint():
