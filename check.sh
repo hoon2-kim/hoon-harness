@@ -4,6 +4,8 @@ cd "$(dirname "$0")" || exit 1
 status=0
 echo "== claude plugin validate (marketplace)"
 claude plugin validate . || status=1
+echo "== tests/test_install.py"
+python3 tests/test_install.py || status=1
 for p in plugins/*/; do
   echo "== $p"
   "$p/check.sh" || status=1
