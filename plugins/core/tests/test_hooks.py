@@ -43,6 +43,10 @@ need(skills == ["next", "spec"], f"스킬은 next, spec 두 개여야 함: {skil
 for name in skills:
     head = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8").split("---")[1] if skills else ""
     need(f"name: {name}" in head and "description:" in head, f"skills/{name}/SKILL.md frontmatter에 name·description이 없음")
+spec_dir = ROOT / "skills" / "spec"
+if (spec_dir / "template.md").is_file():
+    need("## 설계" in (spec_dir / "template.md").read_text(encoding="utf-8"), "spec/template.md에 '## 설계' 칸이 없음")
+    need("설계 논의" in (spec_dir / "SKILL.md").read_text(encoding="utf-8"), "spec/SKILL.md에 설계 논의 단계가 없음")
 scripts = sorted(p.name for p in SCRIPTS.glob("*.py"))
 need(scripts == ["lint_file.py", "stop_check.py"], f"훅 스크립트는 lint_file, stop_check 두 개여야 함: {scripts}")
 
