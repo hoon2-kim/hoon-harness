@@ -17,7 +17,6 @@
 
 - effort(생각하는 깊이): `/spec`과 review는 high, `/next`는 medium. 스킬·에이전트 frontmatter에 적어 두어 세션 설정과 상관없이 단계마다 같다. 기능당 한 번인 판단에는 쓰고, 반복되면서 `check.sh`가 받치는 작업에는 아낀다. 막힌 작업만 프롬프트에 `ultrathink`를 넣어 그 턴만 올린다.
 - deny 규칙은 `ls && git reset --hard`처럼 이어진 명령에도 적용된다. 다만 공식 문서도 밝히듯 보안 경계는 아니다(`sh -c` 같은 우회는 못 막음).
-- `.claude/skills/spec/coverage.py <테스트 경로>`를 `check.sh`에 넣으면 "SPEC의 요구사항 ID가 전부 테스트 이름에 있다"를 Stop 훅이 매번 판정한다.
 - 스킬은 언어와 상관없는 절차(spec, next)만 둔다. 내 컨벤션 스킬은 같은 요청을 세 번째 쓰려는 순간에 만든다.
 
 ## 새 프로젝트 시작 순서
@@ -52,7 +51,7 @@
 
 | 스택 | `check.sh` (응답마다) | `check-file.sh` (파일마다, `$1` = 고친 파일) |
 |---|---|---|
-| NestJS | `npx tsc --noEmit && npm run lint && npm test && python3 .claude/skills/spec/coverage.py test src` | `case "$1" in *.ts) npx eslint --fix "$1" ;; esac` |
+| NestJS | `npx tsc --noEmit && npm run lint && npm test` | `case "$1" in *.ts) npx eslint --fix "$1" ;; esac` |
 | Spring | `./gradlew check -q` | 파일 단위 lint가 번거로우니 두지 않고 check.sh에 맡김 |
 | Python | `ruff check . && pytest -q` | `case "$1" in *.py) ruff check --fix "$1" && ruff format "$1" ;; esac` |
 

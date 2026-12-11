@@ -48,7 +48,7 @@ if not errors:
         need((hooks_dir / "VERSION").is_file(), "설치 후 없음: .claude/hooks/VERSION")
         need(sorted(f.stem for f in (p / ".claude" / "agents").glob("*.md")) == ["review", "test"], "에이전트 review, test가 설치되지 않음")
         sk = p / ".claude" / "skills"
-        for f in ["spec/SKILL.md", "spec/template.md", "spec/coverage.py", "next/SKILL.md"]:
+        for f in ["spec/SKILL.md", "spec/template.md", "next/SKILL.md"]:
             need((sk / f).is_file(), f"설치 후 없음: .claude/skills/{f}")
         s = load(p)
         need(sorted(hook_commands(s)) == sorted([("PostToolUse", "Edit|Write|MultiEdit", HOOK.format("lint_file.py")),

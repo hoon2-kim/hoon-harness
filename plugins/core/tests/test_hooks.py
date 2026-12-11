@@ -185,28 +185,13 @@ if not errors:
         out, n = stop_runs()
         need(n == 4 and (out or {}).get("decision") == "block", f"stop_check 건너뛰기 ③: 실패 상태는 매번 돌아야 함, 실행 {n}번, {out}")
 
-# ── 3. spec/coverage.py: SPEC.md의 요구사항 ID가 전부 테스트에 나오는가 ──
-coverage = ROOT / "skills" / "spec" / "coverage.py"
-need(coverage.is_file(), "없음: skills/spec/coverage.py")
-if coverage.is_file():
-    with tempfile.TemporaryDirectory() as tmp:
-        proj = Path(tmp)
-
-        def cov():
-            p = subprocess.run([sys.executable, str(coverage), "test"], capture_output=True, text=True, cwd=proj)
-            return p.returncode, p.stdout + p.stderr
-
-        code, out = cov()
-        need(code == 1 and "SPEC.md" in out, f"coverage: SPEC.md가 없으면 exit 1과 안내여야 함 (exit {code}): {out[:100]}")
-        (proj / "docs").mkdir()
-        (proj / "docs" / "SPEC.md").write_text("| ID | 요구 |\n|---|---|\n| R1 | 가입 |\n| R2 | 로그인 |\n| R10 | 검색 |\n", encoding="utf-8")
-        (proj / "test").mkdir()
-        (proj / "test" / "a.e2e-spec.ts").write_text("it('R1 가입', ...)\nit('R10 검색', ...)\n", encoding="utf-8")
-        code, out = cov()
-        need(code == 1 and "R2" in out and "R10" not in out.split("R2", 1)[1], f"coverage: R2만 빠졌다고 해야 함 (exit {code}): {out[:200]}")
-        (proj / "test" / "b.spec.ts").write_text("describe('[R2] 로그인', ...)\n", encoding="utf-8")
-        code, out = cov()
-        need(code == 0, f"coverage: 모두 덮으면 exit 0이어야 함 (exit {code}): {out[:200]}")
+# ── 3. 요구사항 ID는 TASKS·커밋·review에만: 테스트 이름에 ID를 강제하는 coverage.py는 뺐다 ──
+# 응답마다 도는 check.sh에 넣으면 아직 안 만든 요구사항 때문에 계속 실패해 ID 끼워 넣기 압력만 생겼다
+need(not (ROOT / "skills" / "spec" / "coverage.py").exists(), "skills/spec/coverage.py가 남아 있음")
+for rel in ["skills/spec/SKILL.md", "skills/spec/template.md", "skills/next/SKILL.md"]:
+    body = (ROOT / rel).read_text(encoding="utf-8")
+    for word in ["coverage.py", "테스트 이름에 ID"]:
+        need(word not in body, f"{rel}에 남아 있음: {word}")
 
 if errors:
     print("FAIL")
