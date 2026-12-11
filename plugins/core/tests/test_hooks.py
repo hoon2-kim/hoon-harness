@@ -47,6 +47,11 @@ spec_dir = ROOT / "skills" / "spec"
 if (spec_dir / "template.md").is_file():
     need("## 설계" in (spec_dir / "template.md").read_text(encoding="utf-8"), "spec/template.md에 '## 설계' 칸이 없음")
     need("설계 논의" in (spec_dir / "SKILL.md").read_text(encoding="utf-8"), "spec/SKILL.md에 설계 논의 단계가 없음")
+next_skill = ROOT / "skills" / "next" / "SKILL.md"
+if next_skill.is_file():
+    nt = next_skill.read_text(encoding="utf-8")
+    for word in ["git commit", "gh pr create", "머지는 하지 않는다", "자동 커밋 끔"]:
+        need(word in nt, f"next/SKILL.md에 없음: {word}")
 scripts = sorted(p.name for p in SCRIPTS.glob("*.py"))
 need(scripts == ["lint_file.py", "stop_check.py"], f"훅 스크립트는 lint_file, stop_check 두 개여야 함: {scripts}")
 
@@ -68,7 +73,8 @@ need(wired == {("PostToolUse", "Edit|Write|MultiEdit"): ["lint_file.py"], ("Stop
 
 perm_file = ROOT / "permissions.json"
 deny = json.loads(perm_file.read_text(encoding="utf-8")).get("deny", []) if perm_file.is_file() else []
-for rule in ["Read(**/.env)", "Bash(git push --force*)", "Bash(git push * -f*)", "Bash(git reset --hard*)", "Bash(git clean*)"]:
+for rule in ["Read(**/.env)", "Bash(git push --force*)", "Bash(git push * -f*)", "Bash(git reset --hard*)", "Bash(git clean*)",
+             "Bash(gh pr merge*)", "Bash(git push * main*)", "Bash(git push * master*)"]:
     need(rule in deny, f"permissions.json deny에 없음: {rule}")
 
 # 프로젝트 전용 값·문구가 섞이지 않았는지

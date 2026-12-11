@@ -14,6 +14,9 @@
     "Bash(git branch -D*)",
     "Bash(git clean*)",
     "Bash(git stash drop*)",
-    "Bash(git stash clear*)"
+    "Bash(git stash clear*)",
+    "Bash(gh pr merge*)",
+    "Bash(git push * main*)",
+    "Bash(git push * master*)"
   ]
 }

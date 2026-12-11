@@ -57,6 +57,7 @@ if not errors:
         deny = s.get("permissions", {}).get("deny", [])
         need("Read(**/.env)" in deny and "Bash(git reset --hard*)" in deny, f"deny 규칙이 들어가지 않음: {deny}")
         ignore = (p / ".gitignore").read_text(encoding="utf-8").splitlines()
+        need(".env" in ignore, ".gitignore에 .env가 없음(자동 커밋이 비밀값을 올릴 수 있음)")
         need(".claude/hook-log.txt" not in ignore, ".gitignore에 더 이상 쓰지 않는 hook-log.txt 줄을 넣음")
         for line in [".claude/stop-retry.json", ".claude/stop-pass.txt", ".claude/hooks/__pycache__/"]:
             need(line in ignore, f".gitignore에 없음: {line}")

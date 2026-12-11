@@ -8,11 +8,12 @@
 | 층 | 언제 | 무엇이 | 실패하면 |
 |---|---|---|---|
 | 앞단: 스펙 | 기능·과제 시작 | `/spec` 스킬 → 인터뷰(요구사항 → 설계 논의: 3계층·데이터 구조) → `docs/SPEC.md`(요구사항 ID·인수 조건), `docs/TASKS.md`(체크리스트 = 세션을 넘는 진행 상태) | 정해지지 않은 것은 코드 전에 질문으로 드러남 |
-| 한 바퀴 | 작업마다 | `/next` 스킬 → 첫 미완료 작업 하나: 실패하는 테스트 → 구현 → `check.sh` → 체크 | 끝 조건을 못 맞추면 멈추고 보고 |
+| 한 바퀴 | 작업마다 | `/next` 스킬 → 첫 미완료 작업 하나: 실패하는 테스트 → 구현 → `check.sh` → 체크 → **자동 커밋**(첫 작업에서 `feat/…` 브랜치 생성) | 끝 조건을 못 맞추면 멈추고 보고. 비밀 파일이 보이면 커밋하지 않음 |
 | 안쪽 루프 | 파일을 고칠 때마다 | `lint_file` 훅 → 프로젝트의 `check-file.sh <파일>` | Claude가 출력을 보고 바로 고침 |
 | 바깥 루프 | 응답을 끝낼 때마다 | `stop_check` 훅 → 프로젝트의 `check.sh` | 종료를 막고 최대 3번 다시 시도. 통과 뒤 바뀐 게 없으면 건너뜀 |
-| 막기 | 명령 실행 전 | `settings.json` `permissions.deny` | `.env` 읽기, 강제 push, `reset --hard` 같은 되돌릴 수 없는 것만. 나머지는 Claude Code 기본 동작(물어봄)에 맡김 |
+| 막기 | 명령 실행 전 | `settings.json` `permissions.deny` | `.env` 읽기, 강제 push, `reset --hard`, Claude의 PR 머지와 main 직접 push 같은 되돌릴 수 없는 것만. 나머지는 Claude Code 기본 동작(물어봄)에 맡김 |
 | 검토자 | 작업을 다 끝냈을 때 | 에이전트 `review`(읽기 전용, SPEC.md와 대조), `test`(검사 작성) | 지적은 TASKS.md에 새 작업으로 |
+| PR | 모든 작업 + 검토 통과 | `/next` → 브랜치 push → `gh pr create`(본문: 목표·요구사항·작업·검사 결과) | 머지는 사람이 함. CLAUDE.md에 "자동 커밋 끔"·"자동 PR 끔"을 쓰면 꺼짐(회사 레포용) |
 
 - deny 규칙은 `ls && git reset --hard`처럼 이어진 명령에도 적용된다. 다만 공식 문서도 밝히듯 보안 경계는 아니다(`sh -c` 같은 우회는 못 막음).
 - `.claude/skills/spec/coverage.py <테스트 경로>`를 `check.sh`에 넣으면 "SPEC의 요구사항 ID가 전부 테스트 이름에 있다"를 Stop 훅이 매번 판정한다.
