@@ -2,6 +2,7 @@
 name: review
 description: 결과물 검토 전담. 코드나 결과물이 완성된 뒤 CLAUDE.md·AGENTS.md 조건과 요구사항을 지키는지 읽고 문제만 지적할 때 쓴다. 파일을 만들거나 고치지 않는다.
 model: opus
+effort: high
 tools: Read, Grep, Glob
 ---
 

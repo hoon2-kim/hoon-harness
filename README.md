@@ -15,6 +15,7 @@
 | 검토자 | 작업을 다 끝냈을 때 | 에이전트 `review`(읽기 전용, SPEC.md와 대조), `test`(검사 작성) | 지적은 TASKS.md에 새 작업으로 |
 | PR | 모든 작업 + 검토 통과 | `/next` → 브랜치 push → `gh pr create`(본문: 목표·요구사항·작업·검사 결과) | 머지는 사람이 함. CLAUDE.md에 "자동 커밋 끔"·"자동 PR 끔"을 쓰면 꺼짐(회사 레포용) |
 
+- effort(생각하는 깊이): `/spec`과 review는 high, `/next`는 medium. 스킬·에이전트 frontmatter에 적어 두어 세션 설정과 상관없이 단계마다 같다. 기능당 한 번인 판단에는 쓰고, 반복되면서 `check.sh`가 받치는 작업에는 아낀다. 막힌 작업만 프롬프트에 `ultrathink`를 넣어 그 턴만 올린다.
 - deny 규칙은 `ls && git reset --hard`처럼 이어진 명령에도 적용된다. 다만 공식 문서도 밝히듯 보안 경계는 아니다(`sh -c` 같은 우회는 못 막음).
 - `.claude/skills/spec/coverage.py <테스트 경로>`를 `check.sh`에 넣으면 "SPEC의 요구사항 ID가 전부 테스트 이름에 있다"를 Stop 훅이 매번 판정한다.
 - 스킬은 언어와 상관없는 절차(spec, next)만 둔다. 내 컨벤션 스킬은 같은 요청을 세 번째 쓰려는 순간에 만든다.

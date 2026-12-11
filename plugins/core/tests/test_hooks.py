@@ -43,6 +43,11 @@ need(skills == ["next", "spec"], f"스킬은 next, spec 두 개여야 함: {skil
 for name in skills:
     head = (ROOT / "skills" / name / "SKILL.md").read_text(encoding="utf-8").split("---")[1] if skills else ""
     need(f"name: {name}" in head and "description:" in head, f"skills/{name}/SKILL.md frontmatter에 name·description이 없음")
+# 단계별 effort: 기능당 한 번인 판단(spec, review)은 high, 반복되고 check.sh가 받치는 next는 medium
+for rel, level in [("skills/spec/SKILL.md", "high"), ("skills/next/SKILL.md", "medium"), ("agents/review.md", "high")]:
+    f = ROOT / rel
+    head = f.read_text(encoding="utf-8").split("---")[1] if f.is_file() else ""
+    need(f"effort: {level}" in head.splitlines(), f"{rel} frontmatter에 effort: {level} 없음")
 spec_dir = ROOT / "skills" / "spec"
 if (spec_dir / "template.md").is_file():
     need("## 설계" in (spec_dir / "template.md").read_text(encoding="utf-8"), "spec/template.md에 '## 설계' 칸이 없음")

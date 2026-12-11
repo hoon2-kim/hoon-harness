@@ -1,6 +1,7 @@
 ---
 name: next
 description: docs/TASKS.md에서 아직 안 끝난 첫 작업 하나를 테스트 먼저 방식으로 끝내고 자동 커밋한다. 모든 작업이 끝나면 검토 후 PR을 연다. 스펙 주도 작업의 한 바퀴. 반복하려면 /next를 다시 부르거나 /loop /next로 돌린다.
+effort: medium
 ---
 
 # /next: 작업 하나 = 루프 한 바퀴
