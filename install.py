@@ -109,14 +109,17 @@ for event, groups in wanted.items():
             group.setdefault("hooks", []).append({**h, "command": cmd})
             added += 1
 
-# 4. deny 규칙: 되돌릴 수 없는 명령만. 없는 규칙만 뒤에 덧붙이고 기존 allow·ask·deny는 그대로
-rules = json.loads((CORE / "permissions.json").read_text(encoding="utf-8"))["deny"]
-deny = settings.setdefault("permissions", {}).setdefault("deny", [])
-new_rules = [r for r in rules if r not in deny]
-deny.extend(new_rules)
+# 4. 권한: deny는 되돌릴 수 없는 명령, ask는 패키지 설치. 없는 규칙만 뒤에 덧붙이고 기존 규칙은 그대로
+perms = json.loads((CORE / "permissions.json").read_text(encoding="utf-8"))
+new_count = {}
+for kind in ("deny", "ask"):
+    mine_rules = settings.setdefault("permissions", {}).setdefault(kind, [])
+    new_rules = [r for r in perms.get(kind, []) if r not in mine_rules]
+    mine_rules.extend(new_rules)
+    new_count[kind] = len(new_rules)
 
 settings_file.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print(f"settings.json: 훅 연결 새로 {added}개, 옛 연결 삭제 {removed}개, deny 규칙 새로 {len(new_rules)}개")
+print(f"settings.json: 훅 연결 새로 {added}개, 옛 연결 삭제 {removed}개, deny 규칙 새로 {new_count['deny']}개, ask 규칙 새로 {new_count['ask']}개")
 
 # 5. .gitignore: 없는 줄만 추가
 gi = project / ".gitignore"

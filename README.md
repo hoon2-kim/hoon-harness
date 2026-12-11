@@ -11,7 +11,7 @@
 | 한 바퀴 | 작업마다 | `/next` 스킬 → 첫 미완료 작업 하나: 실패하는 테스트 → 구현 → `check.sh` → 체크 → **자동 커밋**(첫 작업에서 `feat/…` 브랜치 생성) | 끝 조건을 못 맞추면 멈추고 보고. 비밀 파일이 보이면 커밋하지 않음 |
 | 안쪽 루프 | 파일을 고칠 때마다 | `lint_file` 훅 → 프로젝트의 `check-file.sh <파일>` | Claude가 출력을 보고 바로 고침 |
 | 바깥 루프 | 응답을 끝낼 때마다 | `stop_check` 훅 → 프로젝트의 `check.sh` | 종료를 막고 최대 3번 다시 시도. 통과 뒤 바뀐 게 없으면 건너뜀 |
-| 막기 | 명령 실행 전 | `settings.json` `permissions.deny` | `.env` 읽기, 강제 push, `reset --hard`, Claude의 PR 머지와 main 직접 push 같은 되돌릴 수 없는 것만. 나머지는 Claude Code 기본 동작(물어봄)에 맡김 |
+| 막기 | 명령 실행 전 | `settings.json` `permissions.deny`·`ask` | deny: `.env` 읽기, 강제 push, `reset --hard`, Claude의 PR 머지와 main 직접 push 같은 되돌릴 수 없는 것만. ask: 패키지 설치(`pnpm add`, `npm install <패키지>`, `npx`, `pip install` 등)는 늘 승인을 물음. 나머지는 Claude Code 기본 동작에 맡김 |
 | 검토자 | 작업을 다 끝냈을 때 | 에이전트 `review`(읽기 전용, SPEC.md와 대조), `test`(검사 작성) | 지적은 TASKS.md에 새 작업으로 |
 | PR | 모든 작업 + 검토 통과 | `/next` → 브랜치 push → `gh pr create`(본문: 목표·요구사항·작업·검사 결과) | 머지는 사람이 함. CLAUDE.md에 "자동 커밋 끔"·"자동 PR 끔"을 쓰면 꺼짐(회사 레포용) |
 

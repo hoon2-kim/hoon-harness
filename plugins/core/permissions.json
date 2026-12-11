@@ -18,5 +18,15 @@
     "Bash(gh pr merge*)",
     "Bash(git push * main*)",
     "Bash(git push * master*)"
+  ],
+  "ask": [
+    "Bash(npm install *)",
+    "Bash(npm i *)",
+    "Bash(pnpm add*)",
+    "Bash(pnpm dlx*)",
+    "Bash(yarn add*)",
+    "Bash(npx *)",
+    "Bash(pip install*)",
+    "Bash(uv add*)"
   ]
 }

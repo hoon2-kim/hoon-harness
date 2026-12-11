@@ -56,6 +56,7 @@ if not errors:
              f"훅 연결이 lint_file, stop_check 두 개가 아님: {hook_commands(s)}")
         deny = s.get("permissions", {}).get("deny", [])
         need("Read(**/.env)" in deny and "Bash(git reset --hard*)" in deny, f"deny 규칙이 들어가지 않음: {deny}")
+        need("Bash(pnpm add*)" in s.get("permissions", {}).get("ask", []), "ask 규칙이 들어가지 않음")
         ignore = (p / ".gitignore").read_text(encoding="utf-8").splitlines()
         need(".env" in ignore, ".gitignore에 .env가 없음(자동 커밋이 비밀값을 올릴 수 있음)")
         need(".claude/hook-log.txt" not in ignore, ".gitignore에 더 이상 쓰지 않는 hook-log.txt 줄을 넣음")
@@ -91,7 +92,7 @@ if not errors:
         # 4. 기존 설정·고친 에이전트는 보존
         q = base / "existing"
         (q / ".claude" / "agents").mkdir(parents=True)
-        mine = {"permissions": {"allow": ["Bash(npm test)"], "deny": ["Read(./secrets/**)", "Bash(git reset --hard*)"]},
+        mine = {"permissions": {"allow": ["Bash(npm test)"], "deny": ["Read(./secrets/**)", "Bash(git reset --hard*)"], "ask": ["Bash(rm *)", "Bash(pnpm add*)"]},
                 "hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "echo mine"}]}]}}
         (q / ".claude" / "settings.json").write_text(json.dumps(mine), encoding="utf-8")
         (q / ".claude" / "agents" / "review.md").write_text("내가 고친 review", encoding="utf-8")
@@ -102,6 +103,8 @@ if not errors:
         need(s["permissions"]["allow"] == ["Bash(npm test)"], "기존 allow가 바뀜")
         need(s["permissions"]["deny"][:2] == mine["permissions"]["deny"], "기존 deny가 바뀌거나 순서가 바뀜")
         need(s["permissions"]["deny"].count("Bash(git reset --hard*)") == 1, "이미 있던 deny 규칙이 중복됨")
+        need(s["permissions"]["ask"][:2] == mine["permissions"]["ask"], "기존 ask가 바뀌거나 순서가 바뀜")
+        need(s["permissions"]["ask"].count("Bash(pnpm add*)") == 1, "이미 있던 ask 규칙이 중복됨")
         need(("PreToolUse", "Edit", "echo mine") in hook_commands(s), "기존 훅이 사라짐")
         need(len(hook_commands(s)) == 3, f"기존 1개 + 새 2개 = 3개여야 함, 실제 {len(hook_commands(s))}")
         need((q / ".claude" / "agents" / "review.md").read_text(encoding="utf-8") == "내가 고친 review", "고친 에이전트를 덮어씀")

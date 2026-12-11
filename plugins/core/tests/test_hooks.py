@@ -50,7 +50,7 @@ if (spec_dir / "template.md").is_file():
 next_skill = ROOT / "skills" / "next" / "SKILL.md"
 if next_skill.is_file():
     nt = next_skill.read_text(encoding="utf-8")
-    for word in ["git commit", "gh pr create", "머지는 하지 않는다", "자동 커밋 끔"]:
+    for word in ["git commit", "gh pr create", "머지는 하지 않는다", "자동 커밋 끔", "assert를 지워서", "대화 이야기", "pnpm exec"]:
         need(word in nt, f"next/SKILL.md에 없음: {word}")
 scripts = sorted(p.name for p in SCRIPTS.glob("*.py"))
 need(scripts == ["lint_file.py", "stop_check.py"], f"훅 스크립트는 lint_file, stop_check 두 개여야 함: {scripts}")
@@ -76,6 +76,10 @@ deny = json.loads(perm_file.read_text(encoding="utf-8")).get("deny", []) if perm
 for rule in ["Read(**/.env)", "Bash(git push --force*)", "Bash(git push * -f*)", "Bash(git reset --hard*)", "Bash(git clean*)",
              "Bash(gh pr merge*)", "Bash(git push * main*)", "Bash(git push * master*)"]:
     need(rule in deny, f"permissions.json deny에 없음: {rule}")
+ask = json.loads(perm_file.read_text(encoding="utf-8")).get("ask", []) if perm_file.is_file() else []
+for rule in ["Bash(npm install *)", "Bash(npm i *)", "Bash(pnpm add*)", "Bash(pnpm dlx*)", "Bash(yarn add*)",
+             "Bash(npx *)", "Bash(pip install*)", "Bash(uv add*)"]:
+    need(rule in ask, f"permissions.json ask에 없음(패키지 설치는 승인 필요): {rule}")
 
 # 프로젝트 전용 값·문구가 섞이지 않았는지
 for f in [p for p in ROOT.rglob("*") if p.is_file() and p.suffix in {".json", ".py", ".md"} and p.name != "test_hooks.py"]:
