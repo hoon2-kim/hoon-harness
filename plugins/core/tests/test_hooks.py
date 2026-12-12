@@ -185,6 +185,11 @@ if not errors:
         out, n = stop_runs()
         need(n == 4 and (out or {}).get("decision") == "block", f"stop_check 건너뛰기 ③: 실패 상태는 매번 돌아야 함, 실행 {n}번, {out}")
 
+# 테스트는 "호출 성공"이 아니라 결과를 확인: 인수 조건(원천)과 review(뒷단) 두 곳
+tpl = (ROOT / "skills" / "spec" / "template.md").read_text(encoding="utf-8")
+need("바뀐 값" in tpl and "그대로" in tpl, "template 인수 조건에 '바뀐 값'과 실패 시 '그대로' 예시가 없음")
+need("호출 여부만" in (ROOT / "agents" / "review.md").read_text(encoding="utf-8"), "review에 약한 테스트(호출 여부만) 지적 줄이 없음")
+
 # ── 3. 요구사항 ID는 TASKS·커밋·review에만: 테스트 이름에 ID를 강제하는 coverage.py는 뺐다 ──
 # 응답마다 도는 check.sh에 넣으면 아직 안 만든 요구사항 때문에 계속 실패해 ID 끼워 넣기 압력만 생겼다
 need(not (ROOT / "skills" / "spec" / "coverage.py").exists(), "skills/spec/coverage.py가 남아 있음")
