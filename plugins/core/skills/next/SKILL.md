@@ -10,12 +10,13 @@ effort: medium
 
 ## 1. 고르기
 - docs/TASKS.md와 docs/SPEC.md를 읽는다. 둘 중 하나라도 없으면 멈추고 `/spec`을 먼저 하라고 알린다.
-- 현재 브랜치가 main이나 master면 `git switch -c feat/<SPEC 제목을 영문 소문자-하이픈으로>` 로 작업 브랜치를 만든다.
+- 레포 규칙을 먼저 본다. `.github/pull_request_template.md`(또는 `.github/PULL_REQUEST_TEMPLATE/`), `CONTRIBUTING.md`, commitlint 설정(`commitlint.config.*`, `.commitlintrc*`)이 있으면 아래 기본값 대신 그 규칙을 따른다.
+- 보통 `/spec`이 기능 브랜치를 이미 만들어 두었다. 레포 기본 브랜치(`gh repo view --json defaultBranchRef -q .defaultBranchRef.name`, 알 수 없으면 main) 위에 있을 때만 `git switch -c <type>/<짧은-영문-설명>`(예: `feat/todo-crud`)으로 만든다.
 - 체크되지 않은 첫 작업 하나만 잡는다. 다른 작업은 건드리지 않는다.
 - 작업이 SPEC과 맞지 않거나 너무 크면, 고치지 말고 멈춘 뒤 TASKS.md를 어떻게 바꿀지 제안한다.
 
 ## 2. 테스트 먼저
-- 작업에 달린 요구사항의 인수 조건을 테스트로 쓴다. 테스트 이름은 동작을 설명하는 문장으로 쓴다(예: `it('토큰이 없으면 401을 준다')`). 요구사항 ID는 TASKS와 커밋 본문에 남는다.
+- 작업에 달린 요구사항의 인수 조건을 테스트로 쓴다. 테스트 이름은 동작을 설명하는 문장으로 쓴다(예: `it('토큰이 없으면 401을 준다')`). 요구사항 ID와 테스트의 대응은 TASKS에 남는다.
 - 테스트를 돌려 **실패하는 것을 확인**한다. 실패 출력 한 줄을 기록해 둔다.
 - 검사 명령 만들기처럼 테스트할 대상이 없는 작업이면, 끝 조건을 그대로 확인한다.
 
@@ -29,14 +30,15 @@ effort: medium
 - TASKS.md에서 그 작업을 `[x]`로 바꾼다. 결정이나 발견한 사실이 있으면 작업 줄 아래에 한 줄로 남긴다.
 - 자동 커밋: `./check.sh`가 통과한 뒤에만 한다.
   - 먼저 `git status --short`를 본다. `.env`, 키·인증서 파일(`*.pem`, `*.key`), 토큰이 든 파일이 보이면 커밋하지 말고 멈춘 뒤 보고한다.
-  - 문제가 없으면 `git add -A && git commit`. 메시지 형식:
+  - 문제가 없으면 `git add -A && git commit`. 작업 하나 = 커밋 하나다. 형식은 Conventional Commits이고 설명은 한글로 쓴다:
     ```
-    <type>: T<n> <한 줄 요약>
+    feat(api): 할 일 생성 API 추가
 
-    요구사항: R<..>
-    검사: ./check.sh exit 0
+    제목만으로 이유가 드러나지 않을 때만, 왜 바꿨는지 1~3줄
     ```
-    type은 feat, fix, test, chore, docs 중 하나다.
+    - type: feat, fix, refactor, test, docs, chore, perf, build, ci
+    - scope: 바뀐 앱이나 모듈(모노레포면 api, web, shared). 여러 곳이면 생략한다.
+    - 제목은 50자 안팎, "~추가/~수정/~삭제"처럼 끝내고 마침표를 찍지 않는다. 작업 번호(T)와 요구사항 ID(R)는 넣지 않는다. 그 대응은 TASKS.md에 있다.
   - 커밋 메시지와 주석에는 코드가 왜 이런지만 쓴다. 요청 내용이나 대화 이야기는 쓰지 않는다.
 - 보고는 세 줄로 한다: 무엇을 했는가 / 검사 결과(명령과 종료 코드) / 커밋 해시와 다음 작업.
 
@@ -47,5 +49,26 @@ effort: medium
   - `git remote`가 비었거나 `gh auth status`가 실패하면 이 단계만 건너뛰고, `gh repo create <이름> --private --source . --push`를 안내한다.
   - `git push -u origin <브랜치>`
   - 이 브랜치의 PR이 이미 있으면(`gh pr view`) push만 하고 끝낸다.
-  - 없으면 `gh pr create --base main --title "<SPEC 제목>" --body-file <임시 파일>`. 본문 순서: 목표 / 요구사항 표(ID, 요구사항) / 작업 목록 / 검사 결과(`./check.sh` 출력 끝부분) / review 결과.
+  - 없으면 `gh pr create --base <기본 브랜치> --title "<제목>" --body-file <임시 파일>`.
+    - 제목은 커밋과 같은 형식으로 기능 전체를 요약한다(예: `feat(api): 할 일 CRUD API`). 스쿼시 머지하면 그대로 기본 브랜치의 커밋 메시지가 된다.
+    - 본문은 레포 PR 템플릿이 있으면 그것을 채우고, 없으면 아래 양식을 쓴다. 리뷰어가 읽는 글이다. SPEC 표나 작업 번호를 옮겨 적지 않는다.
+      ```
+      ## 개요
+      왜 필요한지, 무엇을 했는지 2~3줄
+
+      ## 주요 변경 사항
+      - 사용자나 호출하는 쪽이 보는 변화 위주
+
+      ## 테스트
+      - 자동: 추가한 테스트가 무엇을 확인하는지(단위/e2e), ./check.sh 통과
+      - 직접 확인하는 방법: 실행 명령과 요청 예시
+      - 자체 검토: review 에이전트가 SPEC과 대조, 지적 없음
+
+      ## 리뷰 포인트
+      - 설계 결정과 이유, 다른 선택지가 있었던 곳, 특히 봐 줬으면 하는 파일
+
+      ## 확인하지 못한 것
+      - 없으면 "없음"
+      ```
+    - 관련 이슈 번호를 알면(사용자가 알려 줌, 브랜치나 SPEC에 있음) 본문 끝에 `Closes #<번호>`를 붙인다.
 - **머지는 하지 않는다.** PR 링크를 보고하고, 사용자가 확인한 뒤 머지한다고 안내한다.

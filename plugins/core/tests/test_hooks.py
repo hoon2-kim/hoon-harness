@@ -190,6 +190,14 @@ tpl = (ROOT / "skills" / "spec" / "template.md").read_text(encoding="utf-8")
 need("바뀐 값" in tpl and "그대로" in tpl, "template 인수 조건에 '바뀐 값'과 실패 시 '그대로' 예시가 없음")
 need("호출 여부만" in (ROOT / "agents" / "review.md").read_text(encoding="utf-8"), "review에 약한 테스트(호출 여부만) 지적 줄이 없음")
 
+# 브랜치·커밋·PR은 실무 관례: 레포 규칙 먼저, 커밋·PR에 작업 번호 없이 한글, PR 본문은 리뷰어용
+nt = (ROOT / "skills" / "next" / "SKILL.md").read_text(encoding="utf-8")
+for word in ["T<n>", "검사: ./check.sh exit 0"]:
+    need(word not in nt, f"next/SKILL.md에 옛 커밋 형식이 남아 있음: {word}")
+for word in ["pull_request_template", "defaultBranchRef", "## 리뷰 포인트", "## 확인하지 못한 것", "feat(api): 할 일 생성 API 추가"]:
+    need(word in nt, f"next/SKILL.md에 없음: {word}")
+need("git switch -c" in (ROOT / "skills" / "spec" / "SKILL.md").read_text(encoding="utf-8"), "spec/SKILL.md가 기능 브랜치를 만들지 않음")
+
 # ── 3. 요구사항 ID는 TASKS·커밋·review에만: 테스트 이름에 ID를 강제하는 coverage.py는 뺐다 ──
 # 응답마다 도는 check.sh에 넣으면 아직 안 만든 요구사항 때문에 계속 실패해 ID 끼워 넣기 압력만 생겼다
 need(not (ROOT / "skills" / "spec" / "coverage.py").exists(), "skills/spec/coverage.py가 남아 있음")
