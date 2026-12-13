@@ -9,6 +9,7 @@
 """
 import json
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -128,6 +129,14 @@ missing = [l for l in IGNORE_LINES if l not in text.splitlines()]
 if missing:
     gi.write_text(text + ("" if text.endswith("\n") or not text else "\n") + "\n".join(missing) + "\n", encoding="utf-8")
     print(f".gitignore에 {len(missing)}줄 추가")
+
+# 브랜치·자동 커밋·PR·Stop 건너뛰기가 모두 git을 전제로 한다. 막지는 않고 알린다
+try:
+    in_git = subprocess.run(["git", "-C", str(project), "rev-parse", "--is-inside-work-tree"], capture_output=True).returncode == 0
+except FileNotFoundError:
+    in_git = False
+if not in_git:
+    print("알림: git 저장소가 아니라 /spec의 기능 브랜치, /next의 자동 커밋·PR이 동작하지 않습니다. `git init -b main` 후 설치 커밋을 하세요.")
 
 for name, loop in [("check.sh", "응답마다 도는 바깥 루프(Stop)"), ("check-file.sh", "파일마다 도는 안쪽 루프(lint)")]:
     if not (project / name).is_file():

@@ -42,6 +42,12 @@ if not errors:
         p.mkdir()
         code, out = install(p)
         need(code == 0, f"빈 폴더 설치 실패 (exit {code}): {out[:200]}")
+        need("git 저장소가 아니" in out, "git 저장소가 아닌 폴더인데 알리지 않음(브랜치·커밋·PR이 조용히 실패함)")
+        g = base / "with-git"
+        g.mkdir()
+        subprocess.run(["git", "init", "-q", str(g)], check=True)
+        _, gout = install(g)
+        need("git 저장소가 아니" not in gout, "git 저장소인데 git 알림이 나옴")
         hooks_dir = p / ".claude" / "hooks"
         need(sorted(f.name for f in hooks_dir.glob("*.py")) == ["lint_file.py", "stop_check.py"],
              f".claude/hooks 훅은 lint_file, stop_check여야 함: {sorted(f.name for f in hooks_dir.glob('*.py'))}")
