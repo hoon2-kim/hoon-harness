@@ -47,6 +47,7 @@ effort: medium
 - 지적된 문제가 있으면 TASKS.md에 새 작업으로 추가하고 보고한다. PR은 열지 않는다.
 - 지적이 없으면 PR을 연다.
   - `git remote`가 비었거나 `gh auth status`가 실패하면 이 단계만 건너뛰고, `gh repo create <이름> --private --source . --push`를 안내한다.
+  - 변경량을 잰다: `git diff --shortstat <기본 브랜치>...HEAD -- . ':!*lock*'`. 추가와 삭제를 합쳐 400줄을 넘으면 "리뷰 포인트"에 그 사실과 가장 큰 커밋을 적고, 보고에서 다음 SPEC은 더 작게 나누자고 알린다.
   - `git push -u origin <브랜치>`
   - 이 브랜치의 PR이 이미 있으면(`gh pr view`) push만 하고 끝낸다.
   - 없으면 `gh pr create --base <기본 브랜치> --title "<제목>" --body-file <임시 파일>`.
@@ -58,6 +59,10 @@ effort: medium
 
       ## 주요 변경 사항
       - 사용자나 호출하는 쪽이 보는 변화 위주
+
+      ## 커밋별로 보기
+      커밋마다 check.sh를 통과한 상태라 순서대로 따라 읽을 수 있다(git log --reverse --oneline <기본 브랜치>..HEAD)
+      1. <해시> <제목> — 한 줄 설명. 뼈대 생성·lock 파일 같은 생성 코드 커밋은 "생성 코드, 설정 파일만 보면 됨"
 
       ## 테스트
       - 자동: 추가한 테스트가 무엇을 확인하는지(단위/e2e), ./check.sh 통과

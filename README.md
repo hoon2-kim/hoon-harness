@@ -13,8 +13,10 @@
 | 바깥 루프 | 응답을 끝낼 때마다 | `stop_check` 훅 → 프로젝트의 `check.sh` | 종료를 막고 최대 3번 다시 시도. 통과 뒤 바뀐 게 없으면 건너뜀 |
 | 막기 | 명령 실행 전 | `settings.json` `permissions.deny`·`ask` | deny: `.env` 읽기, 강제 push, `reset --hard`, Claude의 PR 머지와 main 직접 push 같은 되돌릴 수 없는 것만. ask: 패키지 설치(`pnpm add`, `npm install <패키지>`, `npx`, `pip install` 등)는 늘 승인을 물음. 나머지는 Claude Code 기본 동작에 맡김 |
 | 검토자 | 작업을 다 끝냈을 때 | 에이전트 `review`(읽기 전용, SPEC.md와 대조), `test`(검사 작성) | 지적은 TASKS.md에 새 작업으로 |
-| PR | 모든 작업 + 검토 통과 | `/next` → 브랜치 push → `gh pr create --base <기본 브랜치>`(제목은 커밋 형식, 본문: 개요·주요 변경 사항·테스트·리뷰 포인트·확인하지 못한 것). SPEC 하나 = PR 하나 | 머지는 사람이 함. CLAUDE.md에 "자동 커밋 끔"·"자동 PR 끔"을 쓰면 꺼짐(회사 레포용) |
+| PR | 모든 작업 + 검토 통과 | `/next` → 브랜치 push → `gh pr create --base <기본 브랜치>`(제목은 커밋 형식, 본문: 개요·주요 변경 사항·커밋별로 보기·테스트·리뷰 포인트·확인하지 못한 것). SPEC 하나 = PR 하나, 작업 3~5개·변경 400줄 안팎 | 머지는 사람이 함. CLAUDE.md에 "자동 커밋 끔"·"자동 PR 끔"을 쓰면 꺼짐(회사 레포용) |
 
+- PR 크기는 `/spec`에서 정하고(작업 3~5개, 생성 코드 빼고 400줄 안팎), `/next`가 PR을 열기 전에 변경량을 재서 넘으면 알린다. 작업 하나 = 커밋 하나이고 커밋마다 `check.sh`를 통과하므로 PR은 커밋별로 따라 읽을 수 있다.
+- 머지 방식: 작은 PR은 squash, 커밋이 의미 단위로 정리돼 있으면 rebase merge. 팀 규칙이 우선이고, 머지는 사람이 한다.
 - effort(생각하는 깊이): `/spec`과 review는 high, `/next`는 medium. 스킬·에이전트 frontmatter에 적어 두어 세션 설정과 상관없이 단계마다 같다. 기능당 한 번인 판단에는 쓰고, 반복되면서 `check.sh`가 받치는 작업에는 아낀다. 막힌 작업만 프롬프트에 `ultrathink`를 넣어 그 턴만 올린다.
 - deny 규칙은 `ls && git reset --hard`처럼 이어진 명령에도 적용된다. 다만 공식 문서도 밝히듯 보안 경계는 아니다(`sh -c` 같은 우회는 못 막음).
 - 스킬은 언어와 상관없는 절차(spec, next)만 둔다. 내 컨벤션 스킬은 같은 요청을 세 번째 쓰려는 순간에 만든다.

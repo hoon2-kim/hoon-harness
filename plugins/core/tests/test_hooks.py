@@ -198,6 +198,12 @@ for word in ["pull_request_template", "defaultBranchRef", "## 리뷰 포인트",
     need(word in nt, f"next/SKILL.md에 없음: {word}")
 need("git switch -c" in (ROOT / "skills" / "spec" / "SKILL.md").read_text(encoding="utf-8"), "spec/SKILL.md가 기능 브랜치를 만들지 않음")
 
+# PR 크기: 기획(spec)에서 작게 정하고, PR 열기 전(next)에 변경량을 재고, 본문으로 커밋별 읽기를 안내
+for word in ["## 커밋별로 보기", "--shortstat", "400줄"]:
+    need(word in nt, f"next/SKILL.md에 없음: {word}")
+st = (ROOT / "skills" / "spec" / "SKILL.md").read_text(encoding="utf-8")
+need("400줄" in st and "3~5개" in st, "spec/SKILL.md에 PR 크기 기준(작업 3~5개, 400줄)이 없음")
+
 # ── 3. 요구사항 ID는 TASKS·커밋·review에만: 테스트 이름에 ID를 강제하는 coverage.py는 뺐다 ──
 # 응답마다 도는 check.sh에 넣으면 아직 안 만든 요구사항 때문에 계속 실패해 ID 끼워 넣기 압력만 생겼다
 need(not (ROOT / "skills" / "spec" / "coverage.py").exists(), "skills/spec/coverage.py가 남아 있음")
