@@ -1,66 +1,87 @@
 # hoon-harness
 
-개인 프로젝트·과제에 복사해 넣는 Claude Code 하네스. 원본은 이 레포 한 곳, 각 프로젝트에는 사본이 들어간다.
+개인 프로젝트·과제에서 필요한 세션에만 불러 쓰는 Claude Code 하네스. 검증한 버전의 폴더를 플러그인으로 불러오며, 불러오는 것만으로 대상 프로젝트나 사용자 전역에 설정을 설치·병합하지 않는다. 다만 훅이 실행하는 프로젝트 검사는 파일을 바꿀 수 있다([켜기 전에 확인할 것](#프로젝트에-붙이는-법)). 팀에서는 팀의 이슈·지침·검사·CI를 먼저 쓴다.
 
 ## 설계: 스펙 → 두 겹 루프 → 검토
 스펙 주도 개발(Anthropic 공식 "인터뷰 → SPEC.md → 새 세션에서 구현", Harper Reed의 spec → todo, spec-kit의 Specify→Tasks→Implement)과 루프 엔지니어링(기계가 판정하는 멈춤 조건, 작성자와 검토자 분리)을 따른다. 훅은 루프에 필요한 두 개만 둔다.
 
 | 층 | 언제 | 무엇이 | 실패하면 |
 |---|---|---|---|
-| 앞단: 스펙 | 기능·과제 시작 | `/spec` 스킬 → 인터뷰(요구사항 → 설계 논의: 3계층·데이터 구조) → `docs/SPEC.md`(요구사항 ID·인수 조건), `docs/TASKS.md`(체크리스트 = 세션을 넘는 진행 상태). 기본 브랜치 위면 기능 브랜치(`feat/todo-crud`)부터 만듦 | 정해지지 않은 것은 코드 전에 질문으로 드러남 |
-| 한 바퀴 | 작업마다 | `/next` 스킬 → 첫 미완료 작업 하나: 실패하는 테스트 → 구현 → `check.sh` → 체크 → **자동 커밋**(`feat(api): 할 일 생성 API 추가`처럼 Conventional Commits + 한글, 작업 번호 없음) | 레포에 PR 템플릿·커밋 규칙이 있으면 그것을 따름. 끝 조건을 못 맞추면 멈추고 보고. 비밀 파일이 보이면 커밋하지 않음 |
-| 안쪽 루프 | 파일을 고칠 때마다 | `lint_file` 훅 → 프로젝트의 `check-file.sh <파일>` | Claude가 출력을 보고 바로 고침 |
-| 바깥 루프 | 응답을 끝낼 때마다 | `stop_check` 훅 → 프로젝트의 `check.sh` | 종료를 막고 최대 3번 다시 시도. 통과 뒤 바뀐 게 없으면 건너뜀 |
-| 막기 | 명령 실행 전 | `settings.json` `permissions.deny`·`ask` | deny: `.env` 읽기, 강제 push, `reset --hard`, Claude의 PR 머지와 main 직접 push 같은 되돌릴 수 없는 것만. ask: 패키지 설치(`pnpm add`, `npm install <패키지>`, `npx`, `pip install` 등)는 늘 승인을 물음. 나머지는 Claude Code 기본 동작에 맡김 |
-| 검토자 | 작업을 다 끝냈을 때 | 에이전트 `review`(읽기 전용, SPEC.md와 대조), `test`(검사 작성) | 지적은 TASKS.md에 새 작업으로 |
-| PR | 모든 작업 + 검토 통과 | `/next` → 브랜치 push → `gh pr create --base <기본 브랜치>`(제목은 커밋 형식, 본문: 개요·주요 변경 사항·커밋별로 보기·테스트·리뷰 포인트·확인하지 못한 것). SPEC 하나 = PR 하나, 작업 3~5개·변경 400줄 안팎 | 머지는 사람이 함. CLAUDE.md에 "자동 커밋 끔"·"자동 PR 끔"을 쓰면 꺼짐(회사 레포용) |
+| 앞단: 스펙 | 기능·과제 시작 | `/core:spec` 스킬 → 요청한 범위에서 멈춤: 아이디어 탐색·PRD 초안은 답변만(파일 변경 없음), 구현 명세는 `docs/changes/<change-id>/SPEC.md`(요구사항 ID·인수 조건·검증 방법), 여러 동작의 순서·재개가 필요할 때만 같은 폴더의 `TASKS.md`. 진행 중인 `docs/SPEC.md`·`docs/TASKS.md`는 그 자리에서 이어 감. 팀 이슈·명확한 요청은 새 문서 없이 그대로 원본. 제품 코드·Git 쓰기·외부 게시는 하지 않음 | 결과가 달라지는 미결 사항만 질문. 이미 합의한 것은 다시 묻지 않음 |
+| 한 바퀴 | 작업마다 | `/core:next <원본>` 스킬 → 지정한 이슈·요청문·명세(없으면 진행 중인 변경이 하나일 때만, 여럿이면 질문)에서 동작 하나: 실패하는 테스트 → 구현 → 필수 검사(프로젝트에서 확인한 명령이나 `check.sh`) → 필수 검증을 마친 작업만 완료 → 이번에 바꾼 파일·새 파일, 검사 명령과 종료 코드, 확인하지 못한 범위를 보고. 변경은 작업 트리에 남김 | 시작 전부터 있던 변경은 이번 결과로 보고하지 않음. 끝 조건을 못 맞추면 멈추고 보고. 비밀 파일이 변경에 보이면 경고 |
+| 안쪽 루프 | 파일을 고칠 때마다 | `lint_file` 훅 → 프로젝트의 `check-file.sh <파일>` | Claude가 출력을 보고 바로 고침. 실행 불가·시간 초과(45초)는 lint 실패가 아니라 미검증으로 알림 |
+| 바깥 루프 | 응답을 끝낼 때마다 | `stop_check` 훅 → 프로젝트의 `check.sh`(매번 실행, 캐시 없음) | 한 응답에서 한 번만 종료를 막음. 이어 간 뒤에도 실패하면 막지 않고 화면에 알림. 실행 불가·시간 초과(540초)는 막지 않고 미검증으로 알림 |
+| 막기 | 명령 실행 전 | `--settings`로 넘긴 `permissions.json`의 `deny`·`ask` | deny: `.env` 읽기, 강제 push, `reset --hard`, Claude의 PR 머지와 main 직접 push 같은 되돌릴 수 없는 것만. ask: 패키지 설치(`pnpm add`, `npm install <패키지>`, `npx`, `pip install` 등)는 승인을 묻는 규칙. 나머지는 Claude Code 기본 동작에 맡김 |
+| 검토자 | 변경을 끝낼 때(마지막이 검증뿐이어도) | 에이전트 `core:review`(읽기 전용, `/core:next`가 넘긴 원본과 대조. 이전 세션 것을 포함한 관련 구현·테스트를 커밋 전이라도 직접 읽음), `core:test`(검사 작성) | 확인된 결함·검증 누락만 영향받은 작업을 다시 엶(목록이 없으면 답변). 검토자가 없거나 다른 원본을 읽었으면 검증 기록은 두고 리뷰가 남았다고 알림 |
+| Git | 사용자가 요청할 때만 | 브랜치·스테이징·커밋·push·PR은 요청한 단계만. 스테이징은 이번 작업 파일을 경로로 지정하고 전체 스테이징은 쓰지 않음. 메시지·PR 본문은 레포 규칙을 따름 | 머지는 사람이 함 |
 
-- PR 크기는 `/spec`에서 정하고(작업 3~5개, 생성 코드 빼고 400줄 안팎), `/next`가 PR을 열기 전에 변경량을 재서 넘으면 알린다. 작업 하나 = 커밋 하나이고 커밋마다 `check.sh`를 통과하므로 PR은 커밋별로 따라 읽을 수 있다.
-- 머지 방식: 작은 PR은 squash, 커밋이 의미 단위로 정리돼 있으면 rebase merge. 팀 규칙이 우선이고, 머지는 사람이 한다.
-- effort(생각하는 깊이): `/spec`과 review는 high, `/next`는 medium. 스킬·에이전트 frontmatter에 적어 두어 세션 설정과 상관없이 단계마다 같다. 기능당 한 번인 판단에는 쓰고, 반복되면서 `check.sh`가 받치는 작업에는 아낀다. 막힌 작업만 프롬프트에 `ultrathink`를 넣어 그 턴만 올린다.
+- TASKS의 `[x]`는 필수 자동·수동 검증을 마쳤다는 뜻일 뿐이다. 필수 수동 확인이 남은 작업은 `[ ]`로 남는다. 커밋이나 사람의 승인과는 별개다.
+- Stop 훅이 종료를 허용했다는 사실만으로 완료가 아니다. 검사 스크립트가 없거나 시간 초과·실행 불가로 끝난 검사는 통과가 아니라 미검증이다. 검사 출력은 끝부분(약 6KB)만 전달한다.
+- `/core:spec`과 `/core:next`는 `disable-model-invocation: true`라 사용자가 직접 부를 때만 돈다. Claude가 스스로 부르지 않고, `/loop`나 예약 작업에서는 실행되지 않는다. 스킬 문구는 모델에게 주는 지시라 Git을 안 쓴다는 보장은 아니다. 실제 쓰기·원격 권한은 deny 규칙과 사람이 관리한다.
+- effort는 고정하지 않는다. 세션 설정을 따른다.
 - deny 규칙은 `ls && git reset --hard`처럼 이어진 명령에도 적용된다. 다만 공식 문서도 밝히듯 보안 경계는 아니다(`sh -c` 같은 우회는 못 막음).
 - 스킬은 언어와 상관없는 절차(spec, next)만 둔다. 내 컨벤션 스킬은 같은 요청을 세 번째 쓰려는 순간에 만든다.
 
-## 새 프로젝트 시작 순서
-1. 폴더를 만들고 `git init`, 프레임워크 뼈대 생성(예: `npx @nestjs/cli new .`)
-2. `python3 ~/Desktop/hoon-harness/install.py .` → `claude`
-3. `/spec <요구 원문>` → 인터뷰에 답함 → SPEC.md·TASKS.md를 직접 검토하고 커밋
-4. `/clear` 뒤 `/next`를 반복한다. 첫 작업은 보통 `check.sh`·`check-file.sh` 만들기
-5. 작업이 다 끝나면 `/next`가 review로 SPEC과 대조. 제출 전 검증은 TASKS의 마지막 작업으로 둔다
-
 ## 쓰는 법
-| 할 일 | 명령 |
-|---|---|
-| 프로젝트에 넣기 | `python3 ~/Desktop/hoon-harness/install.py <프로젝트 경로>` |
-| 하네스를 고친 뒤 프로젝트 갱신 | 같은 명령을 다시 실행 |
-| 검사 | `./check.sh` |
-| 다른 PC | `gh repo clone hoon2-kim/hoon-harness ~/Desktop/hoon-harness` |
+**1. 고정 버전 준비**　작업 중인 `plugins/core`를 바로 가리키면 파일을 고칠 때마다 다음 세션의 동작이 달라진다. 검사를 통과한 시점의 폴더를 버전별로 따로 복사해 둔다. 이미 있는 버전 폴더는 덮어쓰지 않는다.
 
-| 넣는 곳 | 처리 |
-|---|---|
-| `.claude/hooks/` | 훅 2개와 `VERSION`. 하네스 소유라 항상 덮어쓰고, 원본에서 빠진 옛 훅은 지움 |
-| `.claude/agents/` | 에이전트 2개. 이미 있는 파일은 건드리지 않음 |
-| `.claude/skills/` | `spec`, `next`. 하네스 소유라 같은 이름 폴더는 덮어씀. 내가 만든 다른 스킬은 그대로 |
-| `.claude/settings.json` | 사용자 설정은 그대로. 없는 훅 연결·deny 규칙만 추가하고, 원본에서 빠진 하네스 훅 연결은 지움. JSON이 깨져 있으면 아무것도 안 바꾸고 멈춤 |
-| `.gitignore` | 훅 로그 줄 추가 |
+```bash
+# hoon-harness 폴더에서
+DEST="$HOME/claude-harness/1.0.0"   # plugin.json의 version
+python3 -B plugins/core/tests/test_hooks.py && python3 -B tests/test_install.py &&
+  mkdir -p "$(dirname "$DEST")" && mkdir "$DEST" &&
+  rsync -a --exclude '__pycache__' --exclude '*.pyc' plugins/core "$DEST/"
+```
 
-- 넣은 뒤 Claude Code를 다시 시작한다. 프로젝트 레포에 `.claude/`를 커밋하면 과제 채점자도 같은 훅으로 재현할 수 있다.
-- 팀 레포에 커밋하기 전에는 팀과 먼저 합의한다.
-- 플러그인으로 모든 폴더에 켤 수도 있다(`claude plugin marketplace add hoon2-kim/hoon-harness` → `claude plugin install core@hoon-harness`). 단 플러그인은 permissions를 담지 못해 deny 규칙이 빠지고, 복사본과 함께 켜면 훅이 두 번 돈다.
+**2. 대상 프로젝트에서 실행**　먼저 프로젝트의 `check.sh`·`check-file.sh`와 그 안에서 부르는 명령을 [확인한다](#프로젝트에-붙이는-법).
+
+```bash
+CORE="/검증한/고정버전/core"
+
+claude \
+  --plugin-dir "$CORE" \
+  --settings "$CORE/permissions.json"
+```
+
+- `--plugin-dir`는 스킬·에이전트·훅을 그 세션에만 불러온다. 이것만 쓰면 위 표의 `deny`·`ask` 규칙이 적용된다고 볼 수 없다.
+- `--settings`는 그 규칙을 같은 세션에 더한다. 사용자·프로젝트 설정 파일은 고치지 않으며, 기존 설정을 대신하는 용도가 아니다.
+- 0.12.0을 격리된 Linux의 대표 사례에서 확인한 결과: `--settings`를 함께 쓰면 가짜 `.env` 읽기가 차단되고, 기존 팀 설정의 읽기 차단도 유지되고, 가짜 `uv add`에 승인 요청이 나타났다. 두 옵션을 뺀 새 세션에서는 두 훅이 호출되지 않았다. 나머지 `deny`·`ask` 규칙, 승인을 거부한 뒤의 동작, 옵션을 뺀 새 세션에서 권한 효과가 사라지는지, 다른 운영체제와 팀 환경은 확인하지 못했다.
+- 이전 버전으로 돌아가려면 `CORE`를 그 버전 폴더로 바꿔 새 세션을 연다. 그동안 바뀐 프로젝트 파일·커밋·외부 작업은 되돌아가지 않는다. 0.11.2 이하의 `permissions.json`은 구조가 달라 `--settings`에 그대로 쓸 수 없다.
+
+**3. 작업 흐름**
+1. `/core:spec <요구 원문>` → 미결 사항에 답함 → `docs/changes/<change-id>/SPEC.md`(필요하면 `TASKS.md`)를 직접 검토. 이슈나 요청이 이미 명확하면 건너뛴다
+2. `/core:next <SPEC 경로나 이슈 본문>`을 작업마다 부른다. 끝 조건은 프로젝트의 기존 검사 명령을 쓰고, 검사 환경이 없을 때만 그 구축이 별도 작업이 된다. 커밋 시점은 직접 정한다
+3. 변경이 끝나면 `/core:next`가 원본과 관련 구현·테스트를 `core:review`에 넘겨 대조. 제출 전 검증은 마지막 작업으로 둔다
+
+**팀 레포**　개인 하네스 없이 팀의 도구와 정책으로 시작한다. 하네스를 켜면 두 훅이 그 레포의 `check.sh`·`check-file.sh`를 실행하므로, 팀이 이미 같은 검사를 자동으로 돌리면 겹친다.
+
+**프로젝트가 직접 관리할 것**　실행 방법, 테스트와 검사 명령은 제품 레포에 두어 동료가 하네스 없이도 결과를 재현하게 한다. `/core:next`가 시작 상태를 `git status`로 보므로 프로젝트는 git 저장소여야 한다. 예전 복사 설치가 넣던 `.gitignore`의 `.env` 줄도 이제 프로젝트에서 직접 넣는다. `.env` 읽기 제한을 포함한 하네스의 권한 규칙은 `--settings`로 넘긴 세션에 전달된다. 예전에 복사 설치한 프로젝트에는 같은 규칙이 이미 들어 있을 수 있다(아래).
+
+## 이미 복사 설치한 프로젝트
+`install.py`는 0.12.0부터 아무것도 설치하거나 갱신하지 않고 안내와 종료 코드 1로 끝난다. 이미 들어간 `.claude/`의 사본은 자동으로 바꾸거나 지우지 않는다.
+
+- 사본이 있는 프로젝트에 플러그인을 겹쳐 켜면 훅이 두 번 돌 수 있다. 사본을 걷어내기 전에는 플러그인을 켜지 않는다.
+- 전환은 프로젝트의 별도 사본에서 먼저 한다. 직접 고친 스킬·에이전트·훅과 `settings.json`의 팀 설정을 확인해 남기고, 하네스가 넣은 것이 확실한 훅 연결과 파일만 직접 뺀다. 출처가 불분명하면 그대로 둔다.
+- 복사 설치가 `settings.json`에 더한 `deny`·`ask` 규칙은 플러그인을 끄거나 사본을 걷어낸 뒤에도 남을 수 있다. 팀이 원래 쓰던 같은 규칙까지 사라질 수 있으니 한꺼번에 지우지 말고, 팀 설정·사용자 규칙과 대조해 출처가 확실한 것만 뺀다.
 
 ## 프로젝트에 붙이는 법
-두 파일 모두 프로젝트 루트에 실행 권한과 함께 둔다. 없으면 그 루프만 꺼진다. 언어 차이는 이 두 파일에만 둔다.
+두 훅은 대상 프로젝트에 있는 아래 스크립트를 실행할 뿐, 검사를 따로 갖고 있지 않다. 두 파일 모두 프로젝트 루트에 실행 권한과 함께 둔다. 없으면 그 루프만 꺼진다. 언어 차이는 이 두 파일에만 둔다. 프로젝트의 기존 검사 명령과 CI를 먼저 쓰고, 없을 때 아래 예시를 실제 설정에 맞춰 고친다.
 
 | 스택 | `check.sh` (응답마다) | `check-file.sh` (파일마다, `$1` = 고친 파일) |
 |---|---|---|
-| NestJS | `npx tsc --noEmit && npm run lint && npm test` | `case "$1" in *.ts) npx eslint --fix "$1" ;; esac` |
+| NestJS | `node_modules/.bin/tsc --noEmit && node_modules/.bin/eslint "src/**/*.ts" && npm test` | `case "$1" in *.ts) node_modules/.bin/eslint "$1" ;; esac` |
 | Spring | `./gradlew check -q` | 파일 단위 lint가 번거로우니 두지 않고 check.sh에 맡김 |
-| Python | `ruff check . && pytest -q` | `case "$1" in *.py) ruff check --fix "$1" && ruff format "$1" ;; esac` |
+| Python | `ruff check --no-fix . && pytest -q` | `case "$1" in *.py) ruff check --no-fix "$1" && ruff format --check "$1" ;; esac` |
+
+- **켜기 전에 확인**　두 스크립트와 그 안에서 부르는 명령을 끝까지 읽는다. `check.sh`는 편집이 없는 기획·읽기 응답 뒤에도 돈다. 스크립트는 파일을 바꾸거나 민감 정보를 출력할 수 있고, `--settings`의 승인 규칙이 그 내부 명령까지 통제하지는 않는다.
+- **자동 수정은 따로**　예시는 소스를 자동 수정하지 않는 명령이다(캐시나 빌드 산출물은 생길 수 있다). `--fix`나 `ruff format`은 사용자가 허용한 범위에서 별도로 실행한다.
+- **npm script**　프로젝트마다 다르니 `package.json`에서 확인하고 쓴다. `npm run lint`는 `--fix`를 실행할 수 있어 예시에서 뺐다.
+- **다운로드**　이미 설치된 도구를 쓴다. `npx`는 없는 도구를 내려받을 수 있어 `node_modules/.bin`을 직접 부른다. Gradle Wrapper도 배포본과 의존성을 내려받을 수 있으니 미리 준비한다.
 
 ## 키우는 규칙
 - 같은 실수가 두 번 나오면 둘 곳을 고른다: 늘 지킬 규칙 → CLAUDE.md, 절차 → 스킬, 기계로 확인할 것 → check.sh·check-file.sh, 되돌릴 수 없는 명령 → deny.
-- 훅을 바꾸면 `plugins/core/tests/test_hooks.py`에, 설치 방식을 바꾸면 `tests/test_install.py`에 사례를 먼저 넣고 실패를 확인한다.
-- 바꾸면 `plugin.json`의 version을 올린다.
+- 훅·스킬·권한 규칙을 바꾸면 `plugins/core/tests/test_hooks.py`에, 배포 방식을 바꾸면 `tests/test_install.py`에 사례를 먼저 넣고 실패를 확인한다.
+- 바꾸면 `plugin.json`의 version을 올리고 `./check.sh`로 전체를 검사한다(Claude CLI의 형식 검증 포함).
 
 ## 다음 후보 (필요해지면)
 | 후보 | 언제 |

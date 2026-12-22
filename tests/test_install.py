@@ -1,6 +1,8 @@
-"""install.py 검사: 빈 폴더·기존 설정·v0.3 설치본에 넣어 보고, 복사된 훅이 실제로 동작하는지 본다. 실패하면 종료 코드 1."""
+"""배포 방식 검사: 예전 install.py 명령이 대상 프로젝트를 건드리지 않고 멈추는지, plugins/core를 따로 복사한 전달본에서
+등록된 두 훅이 실제로 프로젝트 검사를 부르는지 본다. 실제 Claude Code 세션은 띄우지 않는다. 실패하면 종료 코드 1."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -8,8 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "install.py"
+CORE = ROOT / "plugins" / "core"
+NO_CACHE = shutil.ignore_patterns("__pycache__", "*.pyc")
 errors = []
-HOOK = 'python3 "$CLAUDE_PROJECT_DIR/.claude/hooks/{}"'
 
 
 def need(ok, msg):
@@ -17,141 +20,121 @@ def need(ok, msg):
         errors.append(msg)
 
 
-def install(target):
-    p = subprocess.run([sys.executable, str(INSTALL), str(target)], capture_output=True, text=True)
-    return p.returncode, p.stdout + p.stderr
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
-def hook_commands(settings):
-    """(이벤트, matcher, 명령) 목록."""
-    return [(ev, g.get("matcher", ""), h["command"])
-            for ev, groups in settings.get("hooks", {}).items() for g in groups for h in g.get("hooks", [])]
+def snapshot(root):
+    """root와 그 아래 모든 항목의 권한·수정 시각·내용. 파일이 생기거나 사라지거나 다시 쓰이면 달라진다."""
+    return {str(p.relative_to(root)): (p.stat().st_mode, p.stat().st_mtime_ns, p.read_bytes() if p.is_file() else None)
+            for p in [root, *root.rglob("*")]}
 
 
-def load(project):
-    return json.loads((project / ".claude" / "settings.json").read_text(encoding="utf-8"))
+def copied_project(project):
+    """0.11.2 복사 설치본과 같은 배치: 훅·스킬·에이전트 사본과 $CLAUDE_PROJECT_DIR 기준 훅 연결."""
+    claude = project / ".claude"
+    shutil.copytree(CORE / "scripts", claude / "hooks", ignore=NO_CACHE)
+    shutil.copytree(CORE / "skills", claude / "skills", ignore=NO_CACHE)
+    shutil.copytree(CORE / "agents", claude / "agents", ignore=NO_CACHE)
+    write(claude / "hooks" / "VERSION", "0.11.2\n")
+    hooks = (CORE / "hooks" / "hooks.json").read_text(encoding="utf-8")
+    write(claude / "settings.json", hooks.replace("${CLAUDE_PLUGIN_ROOT}/scripts", "$CLAUDE_PROJECT_DIR/.claude/hooks"))
+    write(project / ".gitignore", ".env\n.claude/hooks/__pycache__/\n")
 
 
-need(INSTALL.is_file(), "없음: install.py")
-if not errors:
-    with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
+def edited_project(project):
+    copied_project(project)
+    for rel in ["skills/next/SKILL.md", "skills/spec/template.md", "agents/review.md", "hooks/stop_check.py"]:
+        write(project / ".claude" / rel, "내가 고친 내용\n")
 
-        # 1. 빈 폴더에 설치
-        p = base / "empty"
-        p.mkdir()
-        code, out = install(p)
-        need(code == 0, f"빈 폴더 설치 실패 (exit {code}): {out[:200]}")
-        need("git 저장소가 아니" in out, "git 저장소가 아닌 폴더인데 알리지 않음(브랜치·커밋·PR이 조용히 실패함)")
-        g = base / "with-git"
-        g.mkdir()
-        subprocess.run(["git", "init", "-q", str(g)], check=True)
-        _, gout = install(g)
-        need("git 저장소가 아니" not in gout, "git 저장소인데 git 알림이 나옴")
-        hooks_dir = p / ".claude" / "hooks"
-        need(sorted(f.name for f in hooks_dir.glob("*.py")) == ["lint_file.py", "stop_check.py"],
-             f".claude/hooks 훅은 lint_file, stop_check여야 함: {sorted(f.name for f in hooks_dir.glob('*.py'))}")
-        need((hooks_dir / "VERSION").is_file(), "설치 후 없음: .claude/hooks/VERSION")
-        need(sorted(f.stem for f in (p / ".claude" / "agents").glob("*.md")) == ["review", "test"], "에이전트 review, test가 설치되지 않음")
-        sk = p / ".claude" / "skills"
-        for f in ["spec/SKILL.md", "spec/template.md", "next/SKILL.md"]:
-            need((sk / f).is_file(), f"설치 후 없음: .claude/skills/{f}")
-        s = load(p)
-        need(sorted(hook_commands(s)) == sorted([("PostToolUse", "Edit|Write|MultiEdit", HOOK.format("lint_file.py")),
-                                                ("Stop", "", HOOK.format("stop_check.py"))]),
-             f"훅 연결이 lint_file, stop_check 두 개가 아님: {hook_commands(s)}")
-        deny = s.get("permissions", {}).get("deny", [])
-        need("Read(**/.env)" in deny and "Bash(git reset --hard*)" in deny, f"deny 규칙이 들어가지 않음: {deny}")
-        need("Bash(pnpm add*)" in s.get("permissions", {}).get("ask", []), "ask 규칙이 들어가지 않음")
-        ignore = (p / ".gitignore").read_text(encoding="utf-8").splitlines()
-        need(".env" in ignore, ".gitignore에 .env가 없음(자동 커밋이 비밀값을 올릴 수 있음)")
-        need(".claude/hook-log.txt" not in ignore, ".gitignore에 더 이상 쓰지 않는 hook-log.txt 줄을 넣음")
-        for line in [".claude/stop-retry.json", ".claude/stop-pass.txt", ".claude/hooks/__pycache__/"]:
-            need(line in ignore, f".gitignore에 없음: {line}")
-        need("check.sh" in out and "check-file.sh" in out, "check.sh·check-file.sh가 없을 때 안내가 없음")
 
-        # 2. 두 번 설치해도 그대로
-        before = ((p / ".claude" / "settings.json").read_text(encoding="utf-8"), (p / ".gitignore").read_text(encoding="utf-8"))
-        code, _ = install(p)
-        after = ((p / ".claude" / "settings.json").read_text(encoding="utf-8"), (p / ".gitignore").read_text(encoding="utf-8"))
-        need(code == 0 and before == after, "두 번 설치하면 settings.json이나 .gitignore가 바뀜(중복)")
+def team_project(project):
+    write(project / ".claude" / "settings.json", json.dumps({
+        "permissions": {"allow": ["Bash(npm test)", "Bash(npx *)"], "deny": ["Read(./secrets/**)"], "ask": ["Bash(rm *)"]},
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo team", "timeout": 30}]}]}}))
+    write(project / ".claude" / "skills" / "next" / "SKILL.md", "팀 next\n")
+    write(project / ".claude" / "agents" / "review.md", "팀 review\n")
+    write(project / ".claude" / "hooks" / "team.py", "# team hook\n")
 
-        # 2-1. 하네스 스킬은 다시 설치하면 원본으로 돌아오고, 사용자 스킬은 남는다
-        if (sk / "next" / "SKILL.md").is_file():
-            original = (sk / "next" / "SKILL.md").read_text(encoding="utf-8")
-            (sk / "next" / "SKILL.md").write_text("고친 것", encoding="utf-8")
-            (sk / "mine").mkdir()
-            (sk / "mine" / "SKILL.md").write_text("내 스킬", encoding="utf-8")
-            install(p)
-            need((sk / "next" / "SKILL.md").read_text(encoding="utf-8") == original, "재설치해도 하네스 스킬이 원본으로 돌아오지 않음")
-            need((sk / "mine" / "SKILL.md").is_file(), "재설치하면서 사용자 스킬이 사라짐")
 
-        # 3. 설치된 lint_file이 프로젝트의 check-file.sh를 실제로 부름
-        (p / "check-file.sh").write_text("#!/bin/sh\necho \"lint 실패: $1\"\nexit 1\n")
-        (p / "check-file.sh").chmod(0o755)
-        (p / "a.ts").write_text("x")
-        r = subprocess.run([sys.executable, str(hooks_dir / "lint_file.py")], capture_output=True, text=True, cwd=p,
-                           input=json.dumps({"hook_event_name": "PostToolUse", "tool_name": "Write", "tool_input": {"file_path": str(p / "a.ts")}}),
-                           env={**os.environ, "CLAUDE_PROJECT_DIR": str(p)})
-        need(r.returncode == 2 and "lint 실패" in r.stderr, f"설치된 lint_file이 check-file.sh 실패를 알리지 않음 (exit {r.returncode})")
+def broken_project(project):
+    write(project / ".claude" / "settings.json", "{ 깨짐")
 
-        # 4. 기존 설정·고친 에이전트는 보존
-        q = base / "existing"
-        (q / ".claude" / "agents").mkdir(parents=True)
-        mine = {"permissions": {"allow": ["Bash(npm test)"], "deny": ["Read(./secrets/**)", "Bash(git reset --hard*)"], "ask": ["Bash(rm *)", "Bash(pnpm add*)"]},
-                "hooks": {"PreToolUse": [{"matcher": "Edit", "hooks": [{"type": "command", "command": "echo mine"}]}]}}
-        (q / ".claude" / "settings.json").write_text(json.dumps(mine), encoding="utf-8")
-        (q / ".claude" / "agents" / "review.md").write_text("내가 고친 review", encoding="utf-8")
-        (q / ".gitignore").write_text("node_modules\n", encoding="utf-8")
-        code, out = install(q)
-        s = load(q)
-        need(code == 0, f"기존 설정 폴더 설치 실패: {out[:200]}")
-        need(s["permissions"]["allow"] == ["Bash(npm test)"], "기존 allow가 바뀜")
-        need(s["permissions"]["deny"][:2] == mine["permissions"]["deny"], "기존 deny가 바뀌거나 순서가 바뀜")
-        need(s["permissions"]["deny"].count("Bash(git reset --hard*)") == 1, "이미 있던 deny 규칙이 중복됨")
-        need(s["permissions"]["ask"][:2] == mine["permissions"]["ask"], "기존 ask가 바뀌거나 순서가 바뀜")
-        need(s["permissions"]["ask"].count("Bash(pnpm add*)") == 1, "이미 있던 ask 규칙이 중복됨")
-        need(("PreToolUse", "Edit", "echo mine") in hook_commands(s), "기존 훅이 사라짐")
-        need(len(hook_commands(s)) == 3, f"기존 1개 + 새 2개 = 3개여야 함, 실제 {len(hook_commands(s))}")
-        need((q / ".claude" / "agents" / "review.md").read_text(encoding="utf-8") == "내가 고친 review", "고친 에이전트를 덮어씀")
-        need("review.md" in out, "건너뛴 에이전트를 알리지 않음")
-        need((q / ".gitignore").read_text(encoding="utf-8").startswith("node_modules\n"), "기존 .gitignore 내용이 바뀜")
 
-        # 5. v0.3 설치본에서 업그레이드: 원본에 없는 하네스 훅 파일과 그 연결은 사라지고, 사용자 훅은 남는다
-        u = base / "upgrade"
-        (u / ".claude" / "hooks").mkdir(parents=True)
-        (u / ".claude" / "hooks" / "block_delete.py").write_text("# old")
-        (u / ".claude" / "hooks" / "guard_permissions.py").write_text("# old")
-        old = {"hooks": {"PreToolUse": [
-            {"matcher": "Bash", "hooks": [{"type": "command", "command": HOOK.format("block_delete.py")},
-                                          {"type": "command", "command": "echo mine"}]},
-            {"matcher": "Read", "hooks": [{"type": "command", "command": HOOK.format("guard_permissions.py")}]}]}}
-        (u / ".claude" / "settings.json").write_text(json.dumps(old), encoding="utf-8")
-        code, out = install(u)
-        s = load(u)
-        need(code == 0, f"업그레이드 설치 실패: {out[:200]}")
-        need(not (u / ".claude" / "hooks" / "block_delete.py").exists(), "업그레이드 후 옛 block_delete.py가 남음")
-        cmds = hook_commands(s)
-        need(not any("block_delete" in c or "guard_permissions" in c for _, _, c in cmds), f"업그레이드 후 옛 훅 연결이 남음: {cmds}")
-        need(("PreToolUse", "Bash", "echo mine") in cmds, "업그레이드하면서 사용자 훅이 사라짐")
-        need(not any(g.get("matcher") == "Read" for g in s["hooks"].get("PreToolUse", [])), "비게 된 Read 그룹이 남음")
+def delivery_errors(plugin, project, runs):
+    """전달본의 hooks.json에 적힌 명령을 그대로 실행하고, 두 프로젝트 검사가 각각 한 번 불렸는지 본다.
+    훅은 통과해도 출력이 없으므로 프로젝트 검사가 밖에 남긴 호출 기록(이름|작업 폴더|인자)으로 판정한다."""
+    found = []
+    target = project / "src dir" / "a.ts"
+    write(target, "x")
+    for name in ["check.sh", "check-file.sh"]:
+        write(project / name, f"#!/bin/sh\necho \"{name}|$(pwd -P)|$1\" >> '{runs}'\n")
+        (project / name).chmod(0o755)
+    before = snapshot(project)
+    events = {"PostToolUse": {"hook_event_name": "PostToolUse", "tool_name": "Edit", "tool_input": {"file_path": str(target)}},
+              "Stop": {"hook_event_name": "Stop", "session_id": "d", "stop_hook_active": False}}
+    env = {**os.environ, "CLAUDE_PLUGIN_ROOT": str(plugin), "CLAUDE_PROJECT_DIR": str(project)}
+    for event, groups in json.loads((plugin / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"].items():
+        for hook in [h for g in groups for h in g["hooks"]]:
+            r = subprocess.run(hook["command"], shell=True, capture_output=True, text=True, cwd=plugin.parent,
+                               input=json.dumps(events[event]), env=env, timeout=60)
+            if r.returncode or r.stdout or r.stderr:
+                found.append(f"{event} 훅이 조용히 통과하지 않음 (exit {r.returncode}): {(r.stdout + r.stderr)[-200:]}")
+    called = sorted(runs.read_text(encoding="utf-8").splitlines()) if runs.exists() else []
+    real = project.resolve()
+    want = sorted([f"check.sh|{real}|", f"check-file.sh|{real}|{real / 'src dir' / 'a.ts'}"])
+    if called != want:
+        found.append(f"프로젝트 검사가 한 번씩 불리지 않음: {called} != {want}")
+    if snapshot(project) != before:
+        found.append("훅이 프로젝트 파일이나 팀 설정을 바꿈")
+    return found
 
-        # 6. 깨진 settings.json → 아무것도 안 바꾸고 실패
-        r = base / "broken"
-        (r / ".claude").mkdir(parents=True)
-        (r / ".claude" / "settings.json").write_text("{ 깨짐", encoding="utf-8")
-        code, _ = install(r)
-        need(code == 1, f"깨진 settings.json에서 종료 코드 1이어야 함, 실제 {code}")
-        need((r / ".claude" / "settings.json").read_text(encoding="utf-8") == "{ 깨짐", "깨진 settings.json을 덮어씀")
-        need(not (r / ".claude" / "hooks").exists(), "settings.json이 깨졌는데 훅을 복사함")
 
-        # 7. 없는 경로
-        code, _ = install(base / "nope")
-        need(code == 1, f"없는 경로에서 종료 코드 1이어야 함, 실제 {code}")
+with tempfile.TemporaryDirectory() as tmp:
+    base = Path(tmp)
+
+    # 1. 예전 설치 명령: 대상이 무엇이든 안내와 0이 아닌 종료 코드로 끝나고 아무것도 바꾸지 않는다
+    kinds = {"빈 프로젝트": lambda p: None, "0.11.2 복사본": copied_project, "사용자가 고친 복사본": edited_project,
+             "팀 설정": team_project, "깨진 settings.json": broken_project}
+    outputs = set()
+    for i, (kind, build) in enumerate(kinds.items()):
+        project = base / f"legacy {i}"
+        project.mkdir()
+        build(project)
+        before = snapshot(project)
+        p = subprocess.run([sys.executable, "-B", str(INSTALL), str(project)], capture_output=True, text=True)
+        out = p.stdout + p.stderr
+        outputs.add(out)
+        need(p.returncode != 0, f"{kind}: 설치하지 않았는데 종료 코드가 0임")
+        need(all(w in out for w in ["--plugin-dir", "--settings", str(ROOT / "README.md")]), f"{kind}: 새 사용법과 README 안내가 없음: {out[:200]}")
+        need(snapshot(project) == before, f"{kind}: 대상 프로젝트가 바뀜")
+    p = subprocess.run([sys.executable, "-B", str(INSTALL), str(base / "없는 폴더")], capture_output=True, text=True)
+    outputs.add(p.stdout + p.stderr)
+    need(p.returncode != 0 and not (base / "없는 폴더").exists(), "없는 경로: 0이 아닌 종료 코드로 끝나고 폴더를 만들지 않아야 함")
+    need(len(outputs) == 1, "대상 프로젝트의 상태에 따라 출력이 달라짐(대상을 읽지 않아야 함)")
+
+    # 2. 전달본: 개발 폴더가 아닌 사본(공백이 든 경로)에서, 같은 이름의 팀 스킬·검토자가 있는 프로젝트의 검사를 부른다
+    plugin = base / "고정 버전" / "core"
+    shutil.copytree(CORE, plugin, ignore=NO_CACHE)
+    project = base / "내 프로젝트"
+    team_project(project)
+    errors += [f"전달본: {e}" for e in delivery_errors(plugin, project, base / "runs")]
+    need(not [*plugin.rglob("__pycache__"), *plugin.rglob("*.pyc")], "전달본에 캐시 파일이 있음")
+
+    # 3. 공용 실행기가 빠진 전달본은 위와 같은 검사가 두 훅 모두에서 잡아내야 한다(개발 폴더의 실행기로 대신 통과하면 안 됨)
+    broken = base / "실행기 누락" / "core"
+    shutil.copytree(plugin, broken)
+    (broken / "scripts" / "check_runner.py").unlink(missing_ok=True)
+    project = base / "내 프로젝트 2"
+    team_project(project)
+    found = delivery_errors(broken, project, base / "runs2")
+    need(sum("check_runner" in e for e in found) == 2 and not (base / "runs2").exists(),
+         f"check_runner.py가 빠진 전달본의 실패를 두 훅에서 잡지 못함: {found}")
 
 if errors:
     print("FAIL")
     for e in errors:
         print(" -", e)
     sys.exit(1)
-print("PASS: 빈 폴더·재설치·기존 설정 보존·v0.3 업그레이드·깨진 설정·없는 경로, 설치된 lint 훅 동작 모두 통과")
+print("PASS: 예전 설치 명령은 대상을 바꾸지 않고 중단, 전달본의 두 훅은 프로젝트 검사를 한 번씩 실행, 공용 실행기 누락은 실패로 검출")
